@@ -56,13 +56,13 @@ in a calm grey glass window that sits on your desktop like a real app.
 ## Features
 
 **Your inbox**
-- Several Gmail accounts in one **All inboxes** view, or one at a time (Ctrl+1, Ctrl+2â€¦)
-- Give accounts your own names and icons (Work, Personal, Schoolâ€¦)
+- Several Gmail accounts in one **All inboxes** view, or one at a time (Ctrl+1, Ctrl+2Ã¢â‚¬Â¦)
+- Give accounts your own names and icons (Work, Personal, SchoolÃ¢â‚¬Â¦)
 - Primary, Updates and Promotions tabs, emails grouped by day, sender logos
 - One-time codes get a **copy** button right in the list
 - **Quick filters** (Shift+F): Unread, Starred, Has files, Important, This week
 - **PDF preview**: read PDF attachments inside Pane, with zoom and Save
-- Works with Google Workspace (school and work) accounts that have inbox tabs turned off
+- Works with Google Workspace (school and work) accounts: mailing lists and notices show in Primary, or turn on **Show all mail in one inbox** for that account
 
 **Getting through it**
 - **Focus mode** (Z): one email at a time, ending with "All clear"
@@ -88,14 +88,14 @@ in a calm grey glass window that sits on your desktop like a real app.
 1. Download **Pane-Setup.exe** from the [latest release](../../releases/latest) and run it. You choose where
    to install it; it adds Pane to the Start menu and desktop. (Prefer no install? Use **Pane-Portable.exe**.)
 2. Windows may say *"Windows protected your PC"* because Pane isn't code-signed yet. Click
-   **More info â†’ Run anyway**.
+   **More info Ã¢â€ â€™ Run anyway**.
 3. Click **Continue with Google** and pick your Gmail account.
 4. Google shows *"Google hasn't verified this app"* while Pane waits for verification. Click
-   **Advanced â†’ Go to Pane**, then **Continue**.
+   **Advanced Ã¢â€ â€™ Go to Pane**, then **Continue**.
 
 Just want to look around? Click **Try with sample mail** on the first screen. No account needed.
 
-Uninstall any time from **Settings â†’ Apps**.
+Uninstall any time from **Settings Ã¢â€ â€™ Apps**.
 
 ## Keyboard shortcuts
 
@@ -108,8 +108,8 @@ Uninstall any time from **Settings â†’ Apps**.
 | / | Search mail | | # or Delete | Delete |
 | Z | Focus mode | | I | Move back to Inbox |
 | Ctrl+B | Icon-only sidebar | | Esc | Close the email |
-| Ctrl + / âˆ’ / 0 | Email text size | | Ctrl+Enter | Send |
-| Ctrl+1, 2â€¦ | All inboxes / one account | | ? | Every shortcut |
+| Ctrl + / Ã¢Ë†â€™ / 0 | Email text size | | Ctrl+Enter | Send |
+| Ctrl+1, 2Ã¢â‚¬Â¦ | All inboxes / one account | | ? | Every shortcut |
 
 ## Privacy
 

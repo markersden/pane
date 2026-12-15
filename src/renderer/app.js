@@ -366,8 +366,11 @@ function dedupeThreads(items) {
 
 async function loadList({ append = false, keepSelection = false, silent = false } = {}) {
   const token = ++S.loadToken;
+  // A single account set to "all mail in one inbox" has no tabs: always its Primary (= whole inbox).
+  const oneNoTabs = S.view !== 'all' && !!accMeta(S.view).noTabs;
+  if (oneNoTabs && S.category !== 'primary') { S.category = 'primary'; $$('#tabs [data-cat]').forEach((b) => b.classList.toggle('on', b.dataset.cat === 'primary')); }
   const inbox = S.folder === 'INBOX' && !S.search;
-  $('#tabs').hidden = !inbox;
+  $('#tabs').hidden = !inbox || oneNoTabs;
   $('#listTitle').textContent = S.search ? 'Search' : S.folderName;
   updateUnreadNote();
   const accounts = viewAccounts();
@@ -1571,6 +1574,7 @@ function openAccountEdit(id) {
   aeIcon = m.icon || '';
   $('#aeEmail').textContent = accEmail(id);
   $('#aeName').value = m.name || '';
+  $('#aeNoTabs').checked = !!m.noTabs;
   $('#aeIcons').innerHTML = ACC_ICON_CHOICES.map((i) =>
     `<button type="button" data-i="${i}" title="${i ? i[0].toUpperCase() + i.slice(1) : 'First letter'}">${i ? icon(i) : `<b>${esc(initial(accEmail(id)).toUpperCase())}</b>`}</button>`).join('');
   aeRefresh();
@@ -1583,10 +1587,13 @@ async function saveAccountEdit() {
   if (!aeId) return;
   const meta = { ...(S.settings.accountMeta || {}) };
   const name = $('#aeName').value.trim().slice(0, 24);
-  if (name || aeIcon) meta[aeId] = { name, icon: aeIcon }; else delete meta[aeId];
+  const noTabs = $('#aeNoTabs').checked;
+  const tabsChanged = noTabs !== !!accMeta(aeId).noTabs;
+  if (name || aeIcon || noTabs) meta[aeId] = { name, icon: aeIcon, ...(noTabs ? { noTabs: true } : {}) }; else delete meta[aeId];
   await saveSettings({ accountMeta: meta });
   closeAccountEdit();
   renderAccounts(); renderList(); if (S.thread) renderThread();
+  if (tabsChanged) loadList({ keepSelection: true });
   toast(name ? `Renamed to ${name}` : 'Account updated');
 }
 function bindAccountEdit() {

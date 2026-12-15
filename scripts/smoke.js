@@ -54,9 +54,9 @@ app.whenReady().then(async () => {
     check('own rounded frame', (await js("getComputedStyle(document.querySelector('#frame')).borderTopLeftRadius")) === '18px');
     check('own window buttons', (await js("document.querySelectorAll('.winctl button').length")) === 3);
     check('sidebar names Focus mode', (await count('#zenBtn b')) === 'Focus mode');
-    check('unified inbox lists 5 conversations from 2 accounts', (await rows()) === 5, await rows());
-    check('account colour bars in unified view', (await js("document.querySelectorAll('#list .acct-bar').length")) === 5);
-    check('All inboxes unread total is 5', (await count('[data-view=all] .count')) === '5', await count('[data-view=all] .count'));
+    check('unified inbox lists 6 conversations from 2 accounts', (await rows()) === 6, await rows());
+    check('account colour bars in unified view', (await js("document.querySelectorAll('#list .acct-bar').length")) === 6);
+    check('All inboxes unread total is 6', (await count('[data-view=all] .count')) === '6', await count('[data-view=all] .count'));
     check('list grouped by day', (await js("[...document.querySelectorAll('#list .group')].map(g => g.textContent).join(',')")).startsWith('Today'), await js("[...document.querySelectorAll('#list .group')].map(g => g.textContent).join(',')"));
     check('avatars have per-sender tints', (await js("new Set([...document.querySelectorAll('#list .avatar')].map(a => a.style.getPropertyValue('--h'))).size")) >= 4);
     check('app name is Pane', (await js("document.querySelector('.brand').textContent.trim()")) === 'Pane');
@@ -93,7 +93,7 @@ app.whenReady().then(async () => {
     check('closing filters shows everything again', (await js("document.querySelectorAll('#list .row').length")) === rowsAll);
     check('thread shows which account', (await js("document.querySelector('.thread-meta').textContent")).includes('sample@gmail.com'));
     check('attachments shown', (await js("document.querySelectorAll('.att').length")) === 2);
-    check('marked as read (total 4)', (await count('[data-view=all] .count')) === '4');
+    check('marked as read (total 5)', (await count('[data-view=all] .count')) === '5');
     await shot('3-reading');
 
     // Right-click on another email
@@ -137,7 +137,15 @@ app.whenReady().then(async () => {
     check('Ctrl+2 shows only the personal account (3)', (await rows()) === 3, await rows());
     check('labels appear for a single account', await js("!document.querySelector('#labelsHeading').hidden"));
     await key('1', true); await wait(1000);
-    check('Ctrl+1 back to all inboxes', (await rows()) === 5, await rows());
+    check('Ctrl+1 back to all inboxes', (await rows()) === 6, await rows());
+    check('Forums mail (college lists) shows in Primary', await js("S.items.some(m => /Fest volunteers/.test(m.subject))"));
+    // "Show all mail in one inbox" for the work account: tabs disappear, everything is listed.
+    await js("saveSettings({ accountMeta: { ...(S.settings.accountMeta || {}), demo_work: { noTabs: true } } })"); await wait(200);
+    await key('3', true); await wait(1000);
+    check('one-inbox account hides the tabs', await js("document.querySelector('#tabs').hidden"));
+    check('one-inbox account lists all its inbox mail', (await rows()) === 4, await rows());
+    await js("saveSettings({ accountMeta: Object.fromEntries(Object.entries(S.settings.accountMeta || {}).filter(([k]) => k !== 'demo_work')) })"); await wait(200);
+    await key('1', true); await wait(1000);
 
     await js("document.querySelector('[data-cat=updates]').click()"); await wait(1000);
     check('OTP code chip in the list', (await js("(document.querySelector('#list .otp')||{}).textContent")) === '482913');

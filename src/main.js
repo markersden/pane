@@ -296,7 +296,8 @@ handle('mail:list', async ({ accounts, label, q, pageToken }) => {
   const ids = tokens ? accounts.filter((a) => tokens[a]) : accounts;
   const results = await Promise.all(ids.map(async (acc) => {
     try {
-      const r = await backend().list(acc, { label, q, pageToken: tokens ? tokens[acc] : undefined });
+      const meta = (store.getSettings().accountMeta || {})[acc] || {};
+      const r = await backend().list(acc, { label, q, pageToken: tokens ? tokens[acc] : undefined, noTabs: !!meta.noTabs });
       r.items.forEach((m) => { m.account = acc; });
       if (!tokens) cachePut(cacheKey(acc, label, q), r.items);
       return { acc, r };

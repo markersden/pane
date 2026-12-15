@@ -49,6 +49,8 @@ const messages = [
     { html: '<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;background:#ffffff;color:#1a1a1a;border-radius:12px;overflow:hidden;border:1px solid #e5e5e5"><div style="background:#0f4c81;color:#fff;padding:20px 24px;font-size:20px;font-weight:bold">Booking confirmed</div><div style="padding:24px"><p>Hi,</p><p>Your flight <b>LHR → LIS</b> on <b>19 Dec</b> is confirmed.</p><table style="width:100%;border-collapse:collapse;margin:16px 0"><tr><td style="padding:8px;border-bottom:1px solid #eee;color:#666">Departure</td><td style="padding:8px;border-bottom:1px solid #eee">07:40</td></tr><tr><td style="padding:8px;border-bottom:1px solid #eee;color:#666">Arrival</td><td style="padding:8px;border-bottom:1px solid #eee">10:15</td></tr><tr><td style="padding:8px;color:#666">Seat</td><td style="padding:8px">14C</td></tr></table><p><a href="https://example.com/checkin" style="display:inline-block;background:#0f4c81;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none">Web check-in</a></p><p style="color:#888;font-size:12px">Web check-in opens 48 hours before departure.</p></div></div>' }),
   mk(W, 'Olivia Bennett', 'pemma@example.com', 'Design review moved to Thursday',
     'Hi! Quick heads-up: the design review is now Thursday 3 pm. Same room. Bring the latest mockups if you can.', 5, ['INBOX', 'UNREAD', 'CATEGORY_PERSONAL']),
+  mk(W, 'Student Council', 'council@example.edu', 'Fest volunteers: sign-ups close Friday',
+    'We still need 20 volunteers for the cultural fest. Sign up through the form before Friday evening.', 7, ['INBOX', 'UNREAD', 'CATEGORY_FORUMS']),
   mk(P, 'Sophie Hughes', 'sophie@example.com', 'Photos from Saturday',
     '32 photos shared with you. The sunset ones came out really well, have a look when you get a chance.', 26, ['INBOX', 'CATEGORY_PERSONAL', 'STARRED']),
   mk(P, 'Dev Weekly', 'digest@example.com', 'This week: faster builds, smaller bundles',
@@ -80,6 +82,8 @@ function matches(m, label, q) {
   if (m.labelIds.includes('TRASH') && label !== 'TRASH') return false;
   if (!q) return true;
   let s = q;
+  const CATS = { primary: 'CATEGORY_PERSONAL', updates: 'CATEGORY_UPDATES', promotions: 'CATEGORY_PROMOTIONS', social: 'CATEGORY_SOCIAL', forums: 'CATEGORY_FORUMS' };
+  for (const [all, name] of [...s.matchAll(/-category:(\w+)/g)]) { if (m.labelIds.includes(CATS[name])) return false; s = s.replace(all, ''); }
   const cat = /category:(\w+)/.exec(s);
   if (cat) {
     const map = { primary: 'CATEGORY_PERSONAL', updates: 'CATEGORY_UPDATES', promotions: 'CATEGORY_PROMOTIONS', social: 'CATEGORY_SOCIAL' };
@@ -110,7 +114,12 @@ module.exports = {
       counts: { INBOX: mine.filter((m) => m.labelIds.includes('INBOX') && m.labelIds.includes('UNREAD')).length, DRAFT: 0, SPAM: 0 }
     };
   },
-  async list(acc, { label, q }) {
+  async list(acc, { label, q, noTabs }) {
+    // Same tab rules as gmail.js.
+    if (label === 'INBOX' && /\bcategory:\w+/.test(q || '')) {
+      if (noTabs) { if (!/\bcategory:primary\b/.test(q)) return delay({ items: [], nextPageToken: null }); q = q.replace(/\bcategory:primary\b/, '').trim(); }
+      else q = q.replace(/\bcategory:primary\b/, '-category:updates -category:promotions').trim();
+    }
     return delay({ items: messages.filter((m) => m.acc === acc && matches(m, label, q)).sort((a, b) => b.date - a.date).map(summary), nextPageToken: null });
   },
   async threadSummaries(acc, ids) {

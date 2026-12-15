@@ -498,6 +498,9 @@ body.side-mini .settings-btn { border-radius: 50%; }
 /* Account icons */
 .avatar.has-ic svg { width: 55%; height: 55%; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 
+.ae-notabs { margin-top: 10px; align-items: center; }
+.ae-notabs .small { font-weight: 400; }
+
 /* Updates */
 .upd-mode { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
 .seg { display: flex; padding: 3px; border-radius: 99px; background: rgba(0,0,0,.25); border: 1px solid rgba(255,255,255,.08); }

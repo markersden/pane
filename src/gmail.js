@@ -142,11 +142,19 @@ async function usesTabs(acc) {
   return on;
 }
 
-async function list(acc, { label, q, pageToken, max = 30 }) {
-  if (label === 'INBOX' && /\bcategory:\w+/.test(q || '') && !(await usesTabs(acc))) {
-    // No tabs: Primary shows the whole inbox; Updates and Promotions have nothing for this account.
-    if (!/\bcategory:primary\b/.test(q)) return { items: [], nextPageToken: null };
-    q = q.replace(/\bcategory:primary\b/, '').trim();
+// Primary = everything in the inbox that isn't Updates or Promotions (Gmail's own definition). Asking for
+// "category:primary" would hide Forums and Social mail (mailing lists, college notices…), which Pane has no tab for.
+const PRIMARY = '-category:updates -category:promotions';
+
+async function list(acc, { label, q, pageToken, max = 30, noTabs = false }) {
+  if (label === 'INBOX' && /\bcategory:\w+/.test(q || '')) {
+    if (noTabs || !(await usesTabs(acc))) {
+      // No tabs: Primary shows the whole inbox; Updates and Promotions have nothing for this account.
+      if (!/\bcategory:primary\b/.test(q)) return { items: [], nextPageToken: null };
+      q = q.replace(/\bcategory:primary\b/, '').trim();
+    } else {
+      q = q.replace(/\bcategory:primary\b/, PRIMARY).trim();
+    }
   }
   const path = '/messages' + qs({ labelIds: label || undefined, q, pageToken, maxResults: max, fields: 'messages(id),nextPageToken' });
   // Google occasionally answers with an empty body (seen on some Workspace/school accounts): ask once more.
