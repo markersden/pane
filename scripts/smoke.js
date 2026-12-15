@@ -19,7 +19,13 @@ app.whenReady().then(async () => {
   const checks = [];
   const check = (name, ok, detail) => checks.push({ name, ok: !!ok, detail });
   win.webContents.on('console-message', (e) => { if (e.level === 'error') errors.push(e.message); });
-  const clickRow = (subject) => js(`[...document.querySelectorAll('#list .row')].find(r => r.textContent.includes(${JSON.stringify(subject)})).click()`);
+  // Wait (up to 5s) for something to be true in the page, instead of guessing how long it takes.
+  const until = async (expr, ms = 5000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await js(expr)) return true; await wait(100); } return false; };
+  const clickRow = async (subject) => {
+    const find = `[...document.querySelectorAll('#list .row')].find(r => r.textContent.includes(${JSON.stringify(subject)}))`;
+    await until(`!!${find}`);
+    return js(`(${find} || {click(){}}).click()`);
+  };
   const rows = () => js("document.querySelectorAll('#list .row').length");
   const h2 = () => js("(document.querySelector('#thread h2')||{}).textContent");
   const key = (k, ctrl = false) => js(`document.dispatchEvent(new KeyboardEvent('keydown', {key: ${JSON.stringify(k)}, ctrlKey: ${ctrl}}))`);
@@ -164,10 +170,13 @@ app.whenReady().then(async () => {
     await shot('6-snooze');
     await js("document.querySelector('.snooze-opt').click()"); await wait(600);
     check('snoozed conversation leaves the inbox', (await rows()) === before - 1);
+    await until("(document.querySelector('[data-folder=SNOOZED] .count')||{}).textContent === '1'");
     check('Snoozed folder count', (await count('[data-folder=SNOOZED] .count')) === '1');
-    await js("document.querySelector('[data-folder=SNOOZED]').click()"); await wait(600);
+    await js("document.querySelector('[data-folder=SNOOZED]').click()");
+    await until("document.querySelectorAll('#list .row').length === 1 && !!document.querySelector('#list .until')");
     check('Snoozed folder lists it with its time', (await rows()) === 1 && (await js("!!document.querySelector('#list .until')")));
-    await js("document.querySelector('[data-folder=INBOX]').click()"); await wait(1000);
+    await js("document.querySelector('[data-folder=INBOX]').click()");
+    await until("document.querySelectorAll('#list .row').length > 1");
 
     await clickRow('Design review'); await wait(600);
     await key('#'); await wait(500);
@@ -230,6 +239,32 @@ app.whenReady().then(async () => {
     check('12 themes to pick from', (await js("document.querySelectorAll('#wallChips button').length")) === 12);
     await js("document.querySelector('[data-w=Aurora]').click()"); await wait(500);
     check('Aurora theme applies', (await js("getComputedStyle(document.documentElement).getPropertyValue('--b1').trim()")) === '#1E4043');
+    check('Settings stays visible in the full sidebar', await js("(() => { const s = document.querySelector('.sidebar').getBoundingClientRect(), b = document.querySelector('#settingsBtn').getBoundingClientRect(); return b.bottom <= s.bottom + 1; })()"),
+      await js("[document.querySelector('.sidebar').getBoundingClientRect().bottom, document.querySelector('#settingsBtn').getBoundingClientRect().bottom]"));
+    // Taskbar badge: save each size so it can be inspected for sharpness.
+    for (const [t, s] of [['4', 1.25], ['27', 1.25], ['99+', 1.25], ['4', 1.5], ['27', 2]]) {
+      const data = await js(`drawBadge(${JSON.stringify(t)}, ${s})`);
+      fs.writeFileSync(path.join(out, `badge-${t.replace('+', 'p')}-${s}.png`), Buffer.from(data.split(',')[1], 'base64'));
+    }
+    // Account nickname + icon
+    await js("document.querySelector('#settings').hidden = true; openAccountEdit(S.accounts[1].id)"); await wait(300);
+    check('rename dialog opens', await js("!document.querySelector('#acctEditWrap').hidden"));
+    await js("document.querySelector('#aeQuick [data-n=Work]').click()"); await wait(150);
+    await shot('6a-rename');
+    await js("document.querySelector('#aeSave').click()"); await wait(500);
+    check('account shows its new name', (await js("document.querySelectorAll('#accounts .acct')[2].querySelector('.name').textContent")) === 'Work', await js("[...document.querySelectorAll('#accounts .acct .name')].map(n=>n.textContent)"));
+    check('account shows its icon', await js("!!document.querySelectorAll('#accounts .acct')[2].querySelector('.avatar.has-ic svg')"));
+    // Focus mode / Settings stay one line
+    check('Focus mode button stays one line high', (await js("document.querySelector('#zenBtn').offsetHeight")) <= 64, await js("document.querySelector('#zenBtn').offsetHeight"));
+    // Icon-only sidebar
+    await js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'b', ctrlKey: true}))"); await wait(400);
+    check('Ctrl+B collapses the sidebar to icons', (await js("document.querySelector('.sidebar').offsetWidth")) <= 70, await js("document.querySelector('.sidebar').offsetWidth"));
+    check('Settings stays visible in the icon sidebar', await js("(() => { const s = document.querySelector('.sidebar').getBoundingClientRect(), b = document.querySelector('#settingsBtn').getBoundingClientRect(); return b.bottom <= s.bottom + 1; })()"));
+    check('collapsed sidebar shows no names', await js("[...document.querySelectorAll('.sidebar .name, .zen-text, .settings-btn .label-text')].every(n => n.offsetParent === null)"));
+    await shot('6b-icon-sidebar');
+    await js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'b', ctrlKey: true}))"); await wait(400);
+    check('Ctrl+B brings the names back', (await js("document.querySelector('.sidebar').offsetWidth")) > 150);
+    await js("document.querySelector('#settingsBtn').click()"); await wait(300);
     check('settings lists both accounts', (await js("document.querySelectorAll('#accountsManage .acct-row').length")) === 2);
     await shot('10-settings');
     await js("document.querySelector('#settings').hidden = true");
@@ -248,8 +283,9 @@ app.whenReady().then(async () => {
       check(`everything fits at ${w}x${h}`, fit === '', fit);
       await shot(`12-${w}x${h}`);
     }
+    const preMax = { b: win.getBounds(), maxedClass: await js("document.body.classList.contains('maxed')"), isMax: win.isMaximized(), wins: BrowserWindow.getAllWindows().length };
     await js("document.querySelector('#wMax').click()"); await wait(700);
-    check('maximize fills the screen work area', (await js("document.body.classList.contains('maxed')")) && win.getBounds().width === require('electron').screen.getDisplayMatching(win.getBounds()).workArea.width, win.getBounds());
+    check('maximize fills the screen work area', (await js("document.body.classList.contains('maxed')")) && win.getBounds().width === require('electron').screen.getDisplayMatching(win.getBounds()).workArea.width, { before: preMax, after: win.getBounds(), maxedClass: await js("document.body.classList.contains('maxed')") });
     await js("document.querySelector('#wMax').click()"); await wait(700);
     check('restore goes back to the previous size', win.getBounds().width === 900 && !(await js("document.body.classList.contains('maxed')")), win.getBounds());
   } catch (e) {

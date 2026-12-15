@@ -127,7 +127,9 @@ function summarize(m) {
 const META = qs({ format: 'metadata', metadataHeaders: ['From', 'To', 'Subject'], fields: 'id,threadId,labelIds,snippet,internalDate,payload/headers' });
 
 async function list(acc, { label, q, pageToken, max = 30 }) {
-  const res = await api(acc, '/messages' + qs({ labelIds: label || undefined, q, pageToken, maxResults: max, fields: 'messages(id),nextPageToken' }));
+  const path = '/messages' + qs({ labelIds: label || undefined, q, pageToken, maxResults: max, fields: 'messages(id),nextPageToken' });
+  // Google occasionally answers with an empty body (seen on some Workspace/school accounts): ask once more.
+  const res = (await api(acc, path)) || (await api(acc, path)) || {};
   const ids = (res.messages || []).map((m) => m.id);
   const metas = await batchGet(acc, ids.map((id) => `/messages/${id}${META}`));
   return { items: metas.filter(Boolean).map(summarize), nextPageToken: res.nextPageToken || null };
@@ -137,7 +139,7 @@ async function list(acc, { label, q, pageToken, max = 30 }) {
 async function threadSummaries(acc, threadIds) {
   const res = await batchGet(acc, threadIds.map((id) =>
     `/threads/${id}` + qs({ format: 'metadata', metadataHeaders: ['From', 'To', 'Subject'] })));
-  return res.filter(Boolean).map((t) => summarize(t.messages[t.messages.length - 1]));
+  return res.filter((t) => t && t.messages && t.messages.length).map((t) => summarize(t.messages[t.messages.length - 1]));
 }
 
 // ---------- reading a thread ----------

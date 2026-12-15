@@ -75,11 +75,28 @@ function setMaxed(on) {
   // Windows can report "maximize"/"move" while the bounds change; resizingSelf tells those handlers it was us.
   maxed = on;
   resizingSelf = true;
-  try {
-    if (on) { restoreBounds = lastNormal || win.getBounds(); win.setBounds(workArea(restoreBounds)); }
-    else if (restoreBounds) win.setBounds(restoreBounds);
-  } finally { setTimeout(() => { resizingSelf = false; }, 300); }
+  if (on) restoreBounds = lastNormal || win.getBounds();
+  const target = on ? workArea(restoreBounds) : restoreBounds;
+  if (target) applyBounds(target);
   sendWinState();
+  // Windows now and then ignores a resize of a transparent window. Check it took; ask again; and if it
+  // still didn't, don't claim to be maximized.
+  let tries = 0;
+  const verify = () => {
+    if (!win || win.isDestroyed() || maxed !== on || !target) { resizingSelf = false; return; }
+    const b = win.getBounds();
+    const ok = Math.abs(b.width - target.width) <= 4 && Math.abs(b.height - target.height) <= 4;
+    if (ok) { resizingSelf = false; return; }
+    // A window exactly the size of the work area can snap back to the size it first opened at; on a
+    // retry, ask for 1px less height, which Windows doesn't treat as "maximized".
+    if (++tries <= 3) { applyBounds(tries === 1 ? target : { ...target, height: target.height - 1 }); setTimeout(verify, 120); return; }
+    resizingSelf = false;
+    if (on) { maxed = false; sendWinState(); }
+  };
+  setTimeout(verify, 120);
+}
+function applyBounds(b) {
+  win.setBounds({ x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) });
 }
 function createWindow() {
   win = new BrowserWindow({
@@ -120,7 +137,11 @@ function createWindow() {
   // remember the last normal size to go back to. (Never call unmaximize(): for transparent windows it
   // jumps back to the size the window first opened at.)
   win.on('maximize', () => {
-    if (maxed) return;
+    if (maxed || resizingSelf) return;
+    // Electron sometimes reports "maximize" for transparent windows that didn't change size: only
+    // believe it when the window really fills the screen.
+    const b = win.getBounds(), wa = workArea(b);
+    if (b.width < wa.width - 4 || b.height < wa.height - 4) return;
     restoreBounds = lastNormal || restoreBounds;
     maxed = true;
     sendWinState();
@@ -415,7 +436,7 @@ function startPolling() {
 function stopPolling() { if (pollTimer) clearInterval(pollTimer); pollTimer = null; }
 
 // ---------- tray + taskbar badge (images are drawn by the renderer) ----------
-handle('badge:set', ({ count, overlay }) => {
+handle('badge:set', ({ count, overlays }) => {
   const img = nativeImage.createFromPath(APP_ICON).resize({ width: 32, height: 32, quality: 'best' });
   if (!tray) {
     tray = new Tray(img);
@@ -427,7 +448,17 @@ handle('badge:set', ({ count, overlay }) => {
     ]));
   } else tray.setImage(img);
   tray.setToolTip(count ? `Pane · ${count} unread` : 'Pane');
-  if (win) win.setOverlayIcon(count && overlay ? nativeImage.createFromDataURL(overlay) : null, count ? `${count} unread` : '');
+  let overlay = null;
+  if (count && Array.isArray(overlays) && overlays.length) {
+    // One image with a sharp copy per display scale; Windows picks the one that matches the screen.
+    overlay = nativeImage.createEmpty();
+    for (const o of overlays) {
+      if (!/^data:image\/png;base64,/.test(String(o.data))) continue;
+      overlay.addRepresentation({ scaleFactor: Number(o.scale) || 1, dataURL: o.data });
+    }
+    if (overlay.isEmpty()) overlay = null;
+  }
+  if (win) win.setOverlayIcon(overlay, count ? `${count} unread` : '');
   return true;
 });
 

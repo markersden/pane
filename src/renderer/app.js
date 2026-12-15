@@ -45,8 +45,23 @@ const ICONS = {
   shield: '<path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/>',
   clip: '<path d="M21 11l-8.5 8.5a5 5 0 01-7-7L14 4a3.5 3.5 0 015 5l-8.5 8.5a2 2 0 01-3-3L15 7"/>',
   copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 012-2h10"/>',
-  check: '<path d="M5 12l5 5 9-10"/>'
+  check: '<path d="M5 12l5 5 9-10"/>',
+  sidebar: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/>',
+  pencil: '<path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/>',
+  // Account icons
+  work: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 012-2h2a2 2 0 012 2v2M3 13h18"/>',
+  home: '<path d="M4 11l8-7 8 7v9H4zM10 20v-6h4v6"/>',
+  heart: '<path d="M12 20s-8-5-8-11a4.5 4.5 0 018-2.8A4.5 4.5 0 0120 9c0 6-8 11-8 11z"/>',
+  school: '<path d="M2 9l10-5 10 5-10 5zM6 11v5c3 2.5 9 2.5 12 0v-5"/>',
+  code: '<path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/>',
+  shop: '<path d="M5 8h14l-1 12H6zM9 8V6a3 3 0 016 0v2"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
+  game: '<rect x="2" y="7" width="20" height="11" rx="5"/><path d="M7 10v5M4.5 12.5h5M15 11.5h.01M18 14h.01"/>',
+  money: '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="3"/>',
+  plane: '<path d="M2 13l20-8-6 15-4-6z M12 14l-3 5"/>'
 };
+// Icons offered for accounts (first entry = the account's initial).
+const ACC_ICON_CHOICES = ['', 'user', 'work', 'home', 'heart', 'star', 'school', 'code', 'shop', 'globe', 'game', 'money', 'plane', 'mail'];
 const FOLDERS = [
   { id: 'INBOX', name: 'Inbox', icon: 'inbox', count: 'INBOX' },
   { id: 'STARRED', name: 'Starred', icon: 'star' },
@@ -92,6 +107,15 @@ const multi = () => S.accounts.length > 1;
 const viewAccounts = () => (S.view === 'all' ? S.accounts.map((a) => a.id) : [S.view]);
 const accColor = (id) => ACC_COLORS[Math.max(0, S.accounts.findIndex((a) => a.id === id)) % ACC_COLORS.length];
 const accEmail = (id) => (accById(id) || {}).email || '';
+// Your own name for an account ("Work", "Personal") and the icon shown for it.
+const accMeta = (id) => ((S.settings.accountMeta || {})[id]) || {};
+const accName = (id) => accMeta(id).name || accEmail(id) || 'Gmail';
+const accLabel = (id) => (accMeta(id).name ? `${accMeta(id).name} · ${accEmail(id)}` : accEmail(id) || 'Gmail');
+function accAvatar(id, size = 'xs') {
+  const m = accMeta(id);
+  if (m.icon && ICONS[m.icon]) return `<span class="avatar ${size} has-ic" style="--c:${accColor(id)}">${icon(m.icon)}</span>`;
+  return `<span class="avatar ${size}" style="--c:${accColor(id)}">${esc(initial(m.name || accEmail(id)))}</span>`;
+}
 const tkey = (it) => `${it.account}|${it.threadId}`;
 
 async function call(fn, ...args) {
@@ -166,14 +190,26 @@ function updateBadge() {
   document.title = count ? `Pane (${count})` : 'Pane';
   if (count === lastBadge) return;
   lastBadge = count;
-  const c = $('#badgeCanvas'), g = c.getContext('2d');
-  g.clearRect(0, 0, 32, 32);
-  g.fillStyle = '#f2f2f4'; g.beginPath(); g.arc(16, 16, 16, 0, Math.PI * 2); g.fill();
-  g.fillStyle = '#111'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.font = `bold ${count > 99 ? 12 : count > 9 ? 16 : 20}px "Segoe UI", sans-serif`;
-  g.fillText(count > 99 ? '99+' : String(count), 16, 17);
-  const overlay = c.toDataURL('image/png');
-  window.glass.setBadge({ count, overlay }).catch(() => {});
+  // Windows shows the overlay at 16px × the display scale. Drawing one big image and letting Windows
+  // shrink it makes the digits blurry, so draw a pixel-exact copy for every common scale.
+  const text = count > 99 ? '99+' : String(count);
+  const overlays = count ? [1, 1.25, 1.5, 1.75, 2, 2.5, 3].map((scale) => ({ scale, data: drawBadge(text, scale) })) : [];
+  window.glass.setBadge({ count, overlays }).catch(() => {});
+}
+function drawBadge(text, scale) {
+  const px = Math.round(16 * scale);
+  const c = document.createElement('canvas'); c.width = c.height = px;
+  const g = c.getContext('2d');
+  g.fillStyle = '#f4f4f6'; g.beginPath(); g.arc(px / 2, px / 2, px / 2, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = Math.max(1, scale * 0.75); g.beginPath(); g.arc(px / 2, px / 2, px / 2 - g.lineWidth / 2, 0, Math.PI * 2); g.stroke();
+  g.fillStyle = '#0d0d0f'; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+  const size = Math.round(px * (text.length >= 3 ? 0.5 : text.length === 2 ? 0.64 : 0.78));
+  g.font = `800 ${size}px "Segoe UI Variable Display", "Segoe UI", sans-serif`;
+  const m = g.measureText(text);
+  // Centre on the digits' real height and snap to whole pixels so edges stay sharp.
+  const y = Math.round(px / 2 + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
+  g.fillText(text, Math.round(px / 2), y);
+  return c.toDataURL('image/png');
 }
 
 // ---------- screens ----------
@@ -238,8 +274,8 @@ function renderAccounts() {
   S.accounts.forEach((a, i) => {
     const n = unreadFor(a.id);
     const badge = S.needsAuth.has(a.id) ? '<span class="warn" title="Needs sign-in">!</span>' : (n ? `<span class="count">${n}</span>` : '');
-    rows.push(`<button class="acct ${S.view === a.id ? 'on' : ''}" data-view="${esc(a.id)}" title="${esc(a.email)}${multi() ? ` (Ctrl+${i + 2})` : ''}">
-      <span class="avatar xs" style="--c:${accColor(a.id)}">${esc(initial(a.email))}</span><span class="name ell">${esc(a.email || 'Gmail')}</span>${badge}</button>`);
+    rows.push(`<button class="acct ${S.view === a.id ? 'on' : ''}" data-view="${esc(a.id)}" title="${esc(accLabel(a.id))}${multi() ? ` (Ctrl+${i + 2})` : ''} · right-click to rename">
+      ${accAvatar(a.id)}<span class="name ell">${esc(accName(a.id))}</span>${badge}</button>`);
   });
   if (!S.demo) rows.push(`<button class="acct add" data-action="add-account" title="Add another Gmail account"><span class="acct-ic">${icon('plus')}</span><span class="name">Add account</span></button>`);
   $('#accounts').innerHTML = rows.join('');
@@ -437,7 +473,7 @@ function renderList() {
     const q = (kind, ic, title) => `<span class="q" data-quick="${kind}" title="${title}">${icon(ic)}</span>`;
     return `${head}
     <div class="row ${m.unread ? 'unread' : ''} ${i === S.sel ? 'on' : ''}" data-i="${i}" role="button">
-      ${dots ? `<span class="acct-bar" style="--c:${accColor(m.account)}" title="${esc(accEmail(m.account))}"></span>` : ''}
+      ${dots ? `<span class="acct-bar" style="--c:${accColor(m.account)}" title="${esc(accLabel(m.account))}"></span>` : ''}
       ${avatarHtml(showTo ? m.to : m.from, showTo ? '' : m.fromEmail)}
       <span class="row-main">
         <span class="row-top"><span class="from ell">${esc(showTo ? 'To: ' + m.to : m.from)}</span>
@@ -549,7 +585,7 @@ function renderThread() {
   $('#snoozeBtn').title = S.folder === 'SNOOZED' ? 'Unsnooze: back to inbox now (B)' : 'Snooze (B)';
   const unsubMsg = t.messages.slice().reverse().find((m) => m.unsubscribe);
   const chips = [
-    multi() ? `<span class="chip"><span class="cdot" style="--c:${accColor(t.account)}"></span>${esc(accEmail(t.account))}</span>` : '',
+    multi() ? `<span class="chip" title="${esc(accEmail(t.account))}"><span class="cdot" style="--c:${accColor(t.account)}"></span>${esc(accName(t.account))}</span>` : '',
     t.messages.length > 1 ? `<span class="chip">${t.messages.length} messages</span>` : '',
     `<span class="zoomctl" title="Text size (Ctrl + scroll, Ctrl + / Ctrl −)"><button data-zoom="-1" aria-label="Smaller text">−</button><span data-zoom="0" title="Reset text size">${Math.round(readZoom() * 100)}%</span><button data-zoom="1" aria-label="Bigger text">+</button></span>`
   ].join('');
@@ -901,7 +937,7 @@ const addrOf = (s) => { const mm = /<([^>]+)>/.exec(s); return (mm ? mm[1] : s).
 function fillCompose(c) {
   S.compose = c;
   $('#composeTitle').textContent = c.title;
-  $('#cFrom').innerHTML = S.accounts.map((a) => `<option value="${esc(a.id)}">${esc(a.email || 'Gmail')}</option>`).join('');
+  $('#cFrom').innerHTML = S.accounts.map((a) => `<option value="${esc(a.id)}">${esc(accLabel(a.id))}</option>`).join('');
   $('#cFrom').value = c.account;
   $('#fromRow').hidden = !multi();
   $('#cTo').value = c.to;
@@ -1044,6 +1080,7 @@ function paletteItems(q) {
   }
   add('Actions', 'New message', () => openCompose('new'), { key: 'C', ic: 'mail' });
   add('Actions', 'Focus mode: go through mail one by one', enterZen, { key: 'Z', ic: 'zen' });
+  if (!narrowMq.matches) add('View', S.settings.sideMini ? 'Expand sidebar' : 'Collapse sidebar to icons', toggleSideMini, { key: 'Ctrl B', ic: 'sidebar' });
   add('Help', 'Keyboard shortcuts', openHelp, { key: '?', ic: 'bolt' });
   add('Help', 'Show the tour', startTour, { ic: 'bolt' });
   add('Actions', 'Refresh', refreshAll, { ic: 'bolt' });
@@ -1053,7 +1090,8 @@ function paletteItems(q) {
   if (S.view !== 'all') ((S.labels[S.view] || {}).user || []).forEach((l) => add('Labels', l.name, () => selectFolder(l.id, l.name), { ic: 'tag' }));
   if (multi()) {
     add('Accounts', 'All inboxes', () => selectView('all'), { key: 'Ctrl 1', ic: 'layers' });
-    S.accounts.forEach((a, i) => add('Accounts', a.email || 'Gmail', () => selectView(a.id), { key: `Ctrl ${i + 2}`, ic: 'user' }));
+    S.accounts.forEach((a, i) => add('Accounts', accLabel(a.id), () => selectView(a.id), { key: `Ctrl ${i + 2}`, ic: accMeta(a.id).icon || 'user' }));
+    if (!S.demo || S.accounts.length) S.accounts.forEach((a) => add('Accounts', `Rename ${accName(a.id)}…`, () => openAccountEdit(a.id), { ic: 'pencil' }));
   }
   Object.keys(WALLS).forEach((w) => add('Background', w, () => saveSettings({ wallpaper: w }), { ic: 'drop' }));
   add('Reading', S.settings.darkenEmails ? 'Show HTML emails in original colours' : 'Darken HTML emails',
@@ -1107,7 +1145,8 @@ function openSettings() {
   $('#optStartup').checked = !!S.settings.startWithWindows;
   $('#addAccountBtn').hidden = S.demo;
   $('#accountsManage').innerHTML = S.accounts.map((a) => `<div class="acct-row">
-      <span class="avatar xs" style="--c:${accColor(a.id)}">${esc(initial(a.email))}</span><span class="ell">${esc(a.email || 'Gmail')}</span>
+      ${accAvatar(a.id)}<span class="ell" title="${esc(a.email)}">${esc(accLabel(a.id))}</span>
+      <button class="link-btn" data-edit-acct="${esc(a.id)}">Rename</button>
       ${S.demo ? '' : `<button class="link-btn" data-remove="${esc(a.id)}">Remove</button>`}</div>`).join('');
 }
 
@@ -1200,10 +1239,28 @@ function bindSplits() {
       const max = which === 'side' ? 340 : Math.min(720, frameRect().width - $('.sidebar').offsetWidth - 480);
       const min = which === 'side' ? 190 : 300;
       document.body.classList.add('resizing'); sp.classList.add('drag');
-      const move = (ev) => $('#app').style.setProperty(SPLIT_VAR[which], Math.round(Math.max(min, Math.min(max, w0 + ev.clientX - x0))) + 'px');
-      const up = () => {
+      // Sidebar: drag it narrow and it snaps to icons only; drag it back out to bring the names back.
+      const startW = which === 'side' && document.body.classList.contains('side-mini') ? 64 : w0;
+      let mini = which === 'side' && document.body.classList.contains('side-mini');
+      const move = (ev) => {
+        const w = startW + ev.clientX - x0;
+        if (which === 'side') {
+          mini = w < 140;
+          document.body.classList.toggle('side-mini', mini);
+          if (mini) return;
+        }
+        $('#app').style.setProperty(SPLIT_VAR[which], Math.round(Math.max(min, Math.min(max, w))) + 'px');
+      };
+      const up = async () => {
         sp.removeEventListener('pointermove', move); sp.removeEventListener('pointerup', up);
         document.body.classList.remove('resizing'); sp.classList.remove('drag');
+        if (which === 'side') {
+          const patch = { sideMini: mini };
+          if (!mini) patch.layout = { ...(S.settings.layout || {}), side: Math.round(panel.getBoundingClientRect().width) };
+          await saveSettings(patch);
+          applySideMini();
+          return;
+        }
         saveSettings({ layout: { ...(S.settings.layout || {}), [which]: Math.round(panel.getBoundingClientRect().width) } });
       };
       sp.addEventListener('pointermove', move);
@@ -1303,11 +1360,83 @@ function readerMenu() {
     { label: 'Copy subject', ic: 'copy', run: () => copyText(S.thread.messages[0].subject || '') }
   ];
 }
+// ---------- account names and icons ----------
+let aeId = null, aeIcon = '';
+function aeRefresh() {
+  const name = $('#aeName').value.trim();
+  const fake = { name, icon: aeIcon };
+  const c = accColor(aeId);
+  $('#aePreview').innerHTML = fake.icon && ICONS[fake.icon]
+    ? `<span class="avatar lg has-ic" style="--c:${c}">${icon(fake.icon)}</span>`
+    : `<span class="avatar lg" style="--c:${c}">${esc(initial(name || accEmail(aeId)))}</span>`;
+  $('#aeTitle').textContent = name || 'Name this account';
+  $$('#aeIcons button').forEach((b) => b.classList.toggle('on', b.dataset.i === aeIcon));
+  $$('#aeQuick button').forEach((b) => b.classList.toggle('on', b.dataset.n === name));
+}
+function openAccountEdit(id) {
+  if (!accById(id)) return;
+  aeId = id;
+  const m = accMeta(id);
+  aeIcon = m.icon || '';
+  $('#aeEmail').textContent = accEmail(id);
+  $('#aeName').value = m.name || '';
+  $('#aeIcons').innerHTML = ACC_ICON_CHOICES.map((i) =>
+    `<button type="button" data-i="${i}" title="${i ? i[0].toUpperCase() + i.slice(1) : 'First letter'}">${i ? icon(i) : `<b>${esc(initial(accEmail(id)).toUpperCase())}</b>`}</button>`).join('');
+  aeRefresh();
+  $('#settings').hidden = true;
+  $('#acctEditWrap').hidden = false;
+  setTimeout(() => $('#aeName').focus(), 30);
+}
+function closeAccountEdit() { $('#acctEditWrap').hidden = true; aeId = null; }
+async function saveAccountEdit() {
+  if (!aeId) return;
+  const meta = { ...(S.settings.accountMeta || {}) };
+  const name = $('#aeName').value.trim().slice(0, 24);
+  if (name || aeIcon) meta[aeId] = { name, icon: aeIcon }; else delete meta[aeId];
+  await saveSettings({ accountMeta: meta });
+  closeAccountEdit();
+  renderAccounts(); renderList(); if (S.thread) renderThread();
+  toast(name ? `Renamed to ${name}` : 'Account updated');
+}
+function bindAccountEdit() {
+  $('#aeName').addEventListener('input', aeRefresh);
+  $('#aeQuick').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    $('#aeName').value = b.dataset.n; aeIcon = b.dataset.i; aeRefresh();
+  });
+  $('#aeIcons').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    aeIcon = b.dataset.i; aeRefresh();
+  });
+  $('#aeReset').addEventListener('click', () => { $('#aeName').value = ''; aeIcon = ''; aeRefresh(); });
+  $('#aeCancel').addEventListener('click', closeAccountEdit);
+  $('#acctEdit').addEventListener('submit', (e) => { e.preventDefault(); saveAccountEdit(); });
+  $('#acctEditWrap').addEventListener('mousedown', (e) => { if (e.target.id === 'acctEditWrap') closeAccountEdit(); });
+}
+
+// ---------- icon-only sidebar ----------
+const narrowMq = window.matchMedia('(max-width: 1100px)');
+function applySideMini() {
+  const mini = !!S.settings.sideMini || narrowMq.matches;
+  document.body.classList.toggle('side-mini', mini);
+  const t = $('#sideToggle');
+  t.title = mini ? 'Expand sidebar (Ctrl+B)' : 'Collapse sidebar (Ctrl+B)';
+  t.classList.toggle('on', mini);
+  t.disabled = narrowMq.matches;
+}
+async function toggleSideMini() {
+  if (narrowMq.matches) return;
+  await saveSettings({ sideMini: !S.settings.sideMini });
+  applySideMini();
+}
+narrowMq.addEventListener('change', applySideMini);
+
 function accountMenu(id) {
   const a = accById(id); if (!a) return null;
   return [
     { label: 'Show only this account', ic: 'user', run: () => selectView(id) },
     { label: 'Show all inboxes', ic: 'layers', run: () => selectView('all') },
+    { label: 'Rename and change icon…', ic: 'pencil', run: () => openAccountEdit(id) },
     { label: 'Copy address', ic: 'copy', run: () => copyText(a.email) },
     '-',
     { label: 'Sign out of this account', ic: 'logout', danger: true, run: () => removeAccount(id) }
@@ -1370,7 +1499,7 @@ function endTour() {
   if (!S.settings.tourDone) saveSettings({ tourDone: true });
 }
 const HELP = [
-  ['Getting around', [['Next / previous email', 'J', 'K'], ['Search your mail', '/'], ['Search or jump to anything', 'Ctrl', 'K'], ['Switch account', 'Ctrl', '1–9'], ['This sheet', '?']]],
+  ['Getting around', [['Next / previous email', 'J', 'K'], ['Search your mail', '/'], ['Search or jump to anything', 'Ctrl', 'K'], ['Switch account', 'Ctrl', '1–9'], ['Collapse / expand sidebar', 'Ctrl', 'B'], ['This sheet', '?']]],
   ['Reading and writing', [['Reply', 'R'], ['Reply all', 'A'], ['Forward', 'F'], ['New message', 'C'], ['Bigger / smaller text', 'Ctrl', '+ / −'], ['Send (in a message)', 'Ctrl', 'Enter']]],
   ['Tidying up', [['Archive', 'E'], ['Move back to Inbox', 'I'], ['Snooze', 'B'], ['Star', 'S'], ['Mark unread', 'U'], ['Delete', '#']]],
   ['Focus mode', [['Start or stop', 'Z'], ['Keep it, show the next', 'J'], ['Leave', 'Esc']]]
@@ -1474,6 +1603,8 @@ function bind() {
     if (re) { addAccountFlow(); return; }
     const rm = t.closest('[data-remove]');
     if (rm) { removeAccount(rm.dataset.remove); return; }
+    const ed = t.closest('[data-edit-acct]');
+    if (ed) { openAccountEdit(ed.dataset.editAcct); return; }
     const f = t.closest('[data-folder]');
     if (f) { if (S.zen) exitZen(); selectFolder(f.dataset.folder, f.dataset.name); return; }
     const row = t.closest('#list .row');
@@ -1577,6 +1708,8 @@ function bind() {
   $('#optLogos').addEventListener('change', async (e) => { await saveSettings({ senderLogos: e.target.checked }); renderList(); renderThread(); });
   $('#optAutoHide').addEventListener('change', async (e) => { await saveSettings({ autoHideReader: e.target.checked }); updateReaderVisibility(); });
   $('#closeReader').addEventListener('click', closeReader);
+  $('#sideToggle').addEventListener('click', toggleSideMini);
+  bindAccountEdit();
   $('#optTray').addEventListener('change', (e) => saveSettings({ closeToTray: e.target.checked }));
   $('#optStartup').addEventListener('change', (e) => saveSettings({ startWithWindows: e.target.checked }));
   $('#exitDemoBtn').addEventListener('click', async () => {
@@ -1631,6 +1764,8 @@ function bind() {
       return;
     }
     if (!$('#helpWrap').hidden) { if (k === 'Escape' || k === '?') { e.preventDefault(); $('#helpWrap').hidden = true; } return; }
+    if (!$('#acctEditWrap').hidden) { if (k === 'Escape') { e.preventDefault(); closeAccountEdit(); } return; }
+    if (e.ctrlKey && k.toLowerCase() === 'b') { e.preventDefault(); toggleSideMini(); return; }
     if (!$('#ctxMenu').hidden && k === 'Escape') { hideCtx(); return; }
     if (e.ctrlKey && k.toLowerCase() === 'k') { e.preventDefault(); $('#paletteWrap').hidden ? openPalette() : closePalette(); return; }
     if (e.ctrlKey && (k === '=' || k === '+')) { e.preventDefault(); stepZoom(1); return; }
@@ -1694,6 +1829,7 @@ function bind() {
   $('#noKeyNote').hidden = st.hasBuiltInKey;
   applyWallpaper(S.settings.wallpaper);
   applyLayout();
+  applySideMini();
   if (st.signedIn && S.accounts.length) showApp(); else showSetup();
   updateBadge();
 })();

@@ -427,19 +427,72 @@ body.zen .thread { padding-left: 56px; padding-right: 56px; }
 .sidebar::-webkit-scrollbar { width: 0; }
 .thread h2 { font-size: clamp(19px, 1.2vw + 10px, 26px); }
 
+/* Icon-only sidebar: chosen with the titlebar button / Ctrl+B / dragging the divider, and automatic in narrow windows. */
+body.side-mini .sidebar { width: 64px; padding: 10px 8px; gap: 3px; }
+body.side-mini .sidebar .folder { justify-content: center; padding: 0; position: relative; }
+body.side-mini .sidebar .folder .name, body.side-mini .sidebar .section-label, body.side-mini .labels, body.side-mini .compose-btn .label-text,
+body.side-mini .acct .name, body.side-mini .zen-text, body.side-mini .settings-btn .label-text, body.side-mini .settings-btn .sync { display: none; }
+/* Unread counts become a small badge on the icon. */
+body.side-mini .sidebar .folder .count, body.side-mini .acct .count { position: absolute; top: 1px; right: 2px; min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; line-height: 16px; border-radius: 99px; background: rgba(255,255,255,.85); color: #15161a; font-weight: 700; text-align: center; }
+body.side-mini .acct .warn { position: absolute; top: 0; right: 2px; width: 15px; height: 15px; font-size: 10px; }
+body.side-mini .compose-btn { width: 44px; height: 44px; padding: 0; gap: 0; border-radius: 50%; align-self: center; display: grid; place-items: center; }
+body.side-mini .compose-btn svg { width: 18px; height: 18px; }
+body.side-mini .acct, body.side-mini .settings-btn, body.side-mini .zen-cta { justify-content: center; padding: 0; }
+body.side-mini .acct { position: relative; height: 42px; }
+body.side-mini .zen-cta { height: 44px; border-radius: 99px; }
+body.side-mini .settings-btn { height: 40px; }
+/* Keep every icon on screen in shorter windows. */
+body.side-mini .sidebar .folder { height: 36px; }
+body.side-mini .acct { height: 38px; }
+body.side-mini .compose-btn { margin: 6px 0; }
+body.side-mini .zen-cta { height: 40px; margin-top: 4px; }
+@media (max-height: 820px) {
+  body.side-mini .sidebar .folder { height: 33px; }
+  body.side-mini .acct { height: 34px; }
+  body.side-mini .compose-btn { width: 40px; height: 40px; }
+}
+
+/* Sidebar toggle in the titlebar. */
+.side-toggle { -webkit-app-region: no-drag; width: 28px; height: 28px; margin-left: -8px; border-radius: 9px; border: 0; background: transparent; color: rgba(255,255,255,.7); display: grid; place-items: center; }
+.side-toggle svg { width: 17px; height: 17px; }
+.side-toggle:hover:not(:disabled) { background: rgba(255,255,255,.1); color: #fff; }
+.side-toggle.on { color: #fff; }
+.side-toggle:disabled { opacity: .35; }
+
+/* Focus mode and Settings stay one line high: long text is cut, never wrapped. */
+.zen-cta { flex-wrap: nowrap; min-height: 0; }
+.zen-text b, .zen-text span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.zen-text { flex: 1; overflow: hidden; }
+.settings-btn .label-text { white-space: nowrap; }
+.settings-btn .sync { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.settings-btn { min-width: 0; }
+
+/* Account icons */
+.avatar.has-ic svg { width: 55%; height: 55%; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Rename-account dialog */
+.ae-wrap { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: rgba(8,9,12,.45); backdrop-filter: blur(6px); }
+.ae-card { width: min(420px, calc(100% - 40px)); padding: 22px; border-radius: 24px; display: flex; flex-direction: column; gap: 14px; background: rgba(36,38,44,.9); }
+.ae-head { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.ae-head > div { min-width: 0; }
+.ae-head h3 { margin: 0; font-size: 18px; }
+.ae-head p { margin: 2px 0 0; }
+.ae-quick { display: flex; flex-wrap: wrap; gap: 6px; }
+.ae-quick button { height: 30px; padding: 0 14px; border-radius: 99px; border: 1px solid rgba(255,255,255,.16); background: rgba(255,255,255,.06); color: #fff; font-size: 12.5px; }
+.ae-quick button:hover { background: rgba(255,255,255,.12); }
+.ae-quick button.on { background: rgba(255,255,255,.9); color: #111; font-weight: 600; }
+#aeName { height: 40px; padding: 0 14px; border-radius: 12px; border: 1px solid rgba(255,255,255,.14); background: rgba(0,0,0,.25); color: #fff; font: inherit; outline: none; }
+#aeName:focus { border-color: rgba(255,255,255,.4); }
+.ae-label { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-bottom: -6px; }
+.ae-icons { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.ae-icons button { aspect-ratio: 1; border-radius: 12px; border: 1px solid rgba(255,255,255,.1); background: rgba(255,255,255,.05); color: rgba(255,255,255,.85); display: grid; place-items: center; font-size: 14px; }
+.ae-icons button svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.ae-icons button:hover { background: rgba(255,255,255,.12); }
+.ae-icons button.on { background: rgba(255,255,255,.9); color: #111; border-color: #fff; }
+.ae-foot { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.ae-foot .spacer { flex: 1; }
+
 @media (max-width: 1100px) {
-  .sidebar { width: 64px; padding: 10px 8px; gap: 3px; }
-  .sidebar .folder { justify-content: center; padding: 0; position: relative; }
-  .sidebar .folder .name, .sidebar .section-label, .labels, .compose-btn .label-text,
-  .acct .name, .acct .count, .zen-text, .settings-btn .label-text, .settings-btn .sync { display: none; }
-  /* Unread counts become a small badge on the icon. */
-  .sidebar .folder .count { position: absolute; top: 3px; right: 4px; min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; line-height: 16px; border-radius: 99px; background: rgba(255,255,255,.85); color: #15161a; font-weight: 700; text-align: center; }
-  .compose-btn { width: 44px; height: 44px; padding: 0; gap: 0; border-radius: 50%; align-self: center; display: grid; place-items: center; }
-  .compose-btn svg { width: 18px; height: 18px; }
-  .acct, .settings-btn, .zen-cta { justify-content: center; padding: 0; }
-  .acct { position: relative; }
-  .zen-cta { height: 44px; border-radius: 99px; }
-  .settings-btn { height: 40px; }
   .split[data-split=side] { display: none; }
   .app .sidebar { margin-right: 10px; }
   .app { padding: 2px 10px 10px; }
@@ -463,4 +516,12 @@ body.zen .thread { padding-left: 56px; padding-right: 56px; }
   .list-head { padding-top: 14px; gap: 10px; }
   .compose-btn { margin-bottom: 8px; }
   .dock { bottom: 14px; }
+}
+/* Medium-height windows (most laptops): trim the sidebar so Settings is never cut off. */
+@media (max-height: 860px) {
+  body:not(.side-mini) .sidebar .folder { height: 34px; }
+  body:not(.side-mini) .acct { height: 34px; }
+  body:not(.side-mini) .zen-cta { padding: 7px 12px; }
+  body:not(.side-mini) .zen-orb { width: 28px; height: 28px; }
+  body:not(.side-mini) .settings-btn { height: 36px; margin-top: 4px; }
 }
