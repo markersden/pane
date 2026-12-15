@@ -6,6 +6,7 @@ const path = require('path');
 const fs = require('fs');
 const { shell } = require('electron');
 const store = require('./store');
+const { webFetch } = require('./web');
 
 const SCOPES = ['https://www.googleapis.com/auth/gmail.modify'];
 
@@ -33,7 +34,7 @@ function resultPage(message) {
 }
 
 async function postForm(url, params) {
-  const res = await fetch(url, {
+  const res = await webFetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams(params)

@@ -1,5 +1,6 @@
 // Gmail REST API client (https://developers.google.com/gmail/api/reference/rest). Every call names an account.
 const auth = require('./auth');
+const { webFetch } = require('./web');
 
 const ROOT = 'https://gmail.googleapis.com';
 const BASE = ROOT + '/gmail/v1/users/me';
@@ -8,7 +9,7 @@ async function request(acc, url, opts = {}, retried = false) {
   const token = await auth.getAccessToken(acc);
   const headers = { Authorization: 'Bearer ' + token, ...(opts.headers || {}) };
   if (opts.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
-  const res = await fetch(url, { ...opts, headers });
+  const res = await webFetch(url, { ...opts, headers });
   if (res.status === 401 && !retried) { auth.invalidate(acc); return request(acc, url, opts, true); }
   if (!res.ok) {
     let msg = `Gmail error ${res.status}`;

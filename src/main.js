@@ -5,6 +5,7 @@ const store = require('./store');
 const auth = require('./auth');
 const gmail = require('./gmail');
 const demo = require('./demo');
+const { webFetch } = require('./web');
 
 let win = null;
 let tray = null;
@@ -300,7 +301,7 @@ handle('mail:saveAttachment', async ({ account, messageId, attachmentId, filenam
 handle('mail:unsubscribe', async (url) => {
   if (!/^https:\/\//i.test(url)) throw new Error('Not a secure unsubscribe link.');
   if (demoMode) return true;
-  const res = await fetch(url, {
+  const res = await webFetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: 'List-Unsubscribe=One-Click',
