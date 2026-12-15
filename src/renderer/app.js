@@ -1,4 +1,4 @@
-﻿/* Pane renderer. Everything put into innerHTML goes through esc(); email bodies only ever render
+/* Pane renderer. Everything put into innerHTML goes through esc(); email bodies only ever render
    inside a sandboxed iframe with scripts disabled. */
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -48,6 +48,7 @@ const ICONS = {
   check: '<path d="M5 12l5 5 9-10"/>',
   sidebar: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/>',
   pencil: '<path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/>',
+  download: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
   // Account icons
   work: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 012-2h2a2 2 0 012 2v2M3 13h18"/>',
   home: '<path d="M4 11l8-7 8 7v9H4zM10 20v-6h4v6"/>',
@@ -84,6 +85,7 @@ const S = {
   folderName: 'Inbox',
   category: 'primary',
   search: '',
+  filter: '',            // quick filter chip: '', unread, starred, files, important, week
   items: [],
   next: null,
   sel: -1,
@@ -203,9 +205,15 @@ function drawBadge(text, scale) {
   g.fillStyle = '#f4f4f6'; g.beginPath(); g.arc(px / 2, px / 2, px / 2, 0, Math.PI * 2); g.fill();
   g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = Math.max(1, scale * 0.75); g.beginPath(); g.arc(px / 2, px / 2, px / 2 - g.lineWidth / 2, 0, Math.PI * 2); g.stroke();
   g.fillStyle = '#0d0d0f'; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
-  const size = Math.round(px * (text.length >= 3 ? 0.5 : text.length === 2 ? 0.64 : 0.78));
-  g.font = `800 ${size}px "Segoe UI Variable Display", "Segoe UI", sans-serif`;
-  const m = g.measureText(text);
+  // 1–2 digits: Segoe UI. "99+": Windows' narrow Bahnschrift so it fits the circle without squashing.
+  const narrow = text.length >= 3;
+  const size = Math.round(px * (narrow ? 0.6 : text.length === 2 ? 0.64 : 0.78));
+  g.font = narrow ? `700 ${size}px "Bahnschrift SemiBold Condensed", "Bahnschrift Condensed", Bahnschrift, "Segoe UI", sans-serif`
+    : `800 ${size}px "Segoe UI Variable Display", "Segoe UI", sans-serif`;
+  let m = g.measureText(text);
+  // Never wider than the circle's inner space.
+  const room = px * 0.82;
+  if (m.width > room) { const s2 = Math.floor(size * room / m.width); g.font = g.font.replace(/\d+px/, s2 + 'px'); m = g.measureText(text); }
   // Centre on the digits' real height and snap to whole pixels so edges stay sharp.
   const y = Math.round(px / 2 + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
   g.fillText(text, Math.round(px / 2), y);
@@ -244,6 +252,8 @@ async function showApp() {
 }
 
 // ---------- accounts + sidebar ----------
+// Full number in the wide sidebar; "99+" in the icon-only one (CSS swaps them) so badges stay round.
+const countBadge = (n) => `<span class="count" data-short="${n > 99 ? '99+' : n}" title="${n} unread">${n}</span>`;
 const unreadFor = (id) => (((S.labels[id] || {}).counts || {}).INBOX) || 0;
 const countFor = (key) => (key === 'SNOOZED' ? S.snoozed : viewAccounts().reduce((n, a) => n + ((((S.labels[a] || {}).counts || {})[key]) || 0), 0));
 
@@ -269,11 +279,11 @@ function renderAccounts() {
   if (multi()) {
     const tot = S.accounts.reduce((n, a) => n + unreadFor(a.id), 0);
     rows.push(`<button class="acct ${S.view === 'all' ? 'on' : ''}" data-view="all" title="All inboxes (Ctrl+1)">
-      <span class="acct-ic">${icon('layers')}</span><span class="name">All inboxes</span>${tot ? `<span class="count">${tot}</span>` : ''}</button>`);
+      <span class="acct-ic">${icon('layers')}</span><span class="name">All inboxes</span>${tot ? countBadge(tot) : ''}</button>`);
   }
   S.accounts.forEach((a, i) => {
     const n = unreadFor(a.id);
-    const badge = S.needsAuth.has(a.id) ? '<span class="warn" title="Needs sign-in">!</span>' : (n ? `<span class="count">${n}</span>` : '');
+    const badge = S.needsAuth.has(a.id) ? '<span class="warn" title="Needs sign-in">!</span>' : (n ? countBadge(n) : '');
     rows.push(`<button class="acct ${S.view === a.id ? 'on' : ''}" data-view="${esc(a.id)}" title="${esc(accLabel(a.id))}${multi() ? ` (Ctrl+${i + 2})` : ''} · right-click to rename">
       ${accAvatar(a.id)}<span class="name ell">${esc(accName(a.id))}</span>${badge}</button>`);
   });
@@ -285,7 +295,7 @@ function renderSidebar() {
   $('#folders').innerHTML = FOLDERS.map((f) => {
     const n = f.count ? countFor(f.count) : 0;
     return `<button class="folder ${S.folder === f.id ? 'on' : ''}" data-folder="${f.id}" title="${esc(f.name)}">
-      ${icon(f.icon)}<span class="name">${esc(f.name)}</span>${n ? `<span class="count">${n}</span>` : ''}</button>`;
+      ${icon(f.icon)}<span class="name">${esc(f.name)}</span>${n ? countBadge(n) : ''}</button>`;
   }).join('');
   const labels = S.view !== 'all' ? ((S.labels[S.view] || {}).user || []) : [];
   $('#labelsHeading').hidden = !labels.length;
@@ -332,9 +342,25 @@ function selectFolder(id, name) {
 }
 
 // ---------- list ----------
+function toggleFilters(force) {
+  const box = $('#filters');
+  const open = force === undefined ? box.hidden : force;
+  box.hidden = !open;
+  $('#filterBtn').setAttribute('aria-expanded', String(open));
+  if (!open && S.filter) setFilter('');
+}
+function setFilter(f) {
+  if ((S.filter || '') === f) return;
+  S.filter = f;
+  $$('#filters [data-filter]').forEach((b) => b.classList.toggle('on', b.dataset.filter === f));
+  $('#filterBtn').classList.toggle('active', !!f);
+  loadList({ keepSelection: true });
+}
+const FILTER_Q = { unread: 'is:unread', starred: 'is:starred', files: 'has:attachment', important: 'is:important', week: 'newer_than:7d' };
 function currentQuery() {
-  if (S.search) return { label: undefined, q: S.search };
-  const parts = [];
+  const f = FILTER_Q[S.filter] || '';
+  if (S.search) return { label: undefined, q: (S.search + ' ' + f).trim() };
+  const parts = f ? [f] : [];
   let label = S.folder;
   if (S.folder === 'INBOX') parts.push('category:' + S.category);
   if (S.folder === 'ALL') { label = undefined; parts.push('-in:spam -in:trash'); }
@@ -407,6 +433,7 @@ async function loadList({ append = false, keepSelection = false, silent = false 
 
 function emptyNote() {
   if (S.search) return '<div class="list-note">No results</div>';
+  if (S.filter) return `<div class="list-note">No ${esc($(`#filters [data-filter="${S.filter}"]`).textContent.toLowerCase())} mail here.<br><button class="btn ghost" style="margin-top:10px" data-clearfilter>Show all</button></div>`;
   if (S.folder === 'INBOX' && S.category === 'primary') {
     const st = S.settings.zeroStreak || 0;
     return `<div class="zero"><div class="zero-orb"></div><h3>Inbox zero</h3>
@@ -603,8 +630,11 @@ function renderThread() {
       const remote = imagesAllowed(m);
       const atts = (m.attachments || []).map((a, ai) => {
         const ext = (a.filename.split('.').pop() || 'file').slice(0, 4);
-        return `<button class="att" data-msg="${i}" data-att="${ai}" title="Save ${esc(a.filename)}"><span class="ext">${esc(ext)}</span>
-          <span class="att-text"><span class="ell">${esc(a.filename)}</span><span class="muted small">${esc(fmtSize(a.size))}</span></span></button>`;
+        const pdf = /\.pdf$/i.test(a.filename) || a.mimeType === 'application/pdf';
+        const body = `<span class="ext">${esc(ext)}</span>
+          <span class="att-text"><span class="ell">${esc(a.filename)}</span><span class="muted small">${esc(fmtSize(a.size))}${pdf ? ' · Preview' : ''}</span></span>`;
+        if (!pdf) return `<button class="att" data-msg="${i}" data-att="${ai}" title="Save ${esc(a.filename)}">${body}</button>`;
+        return `<span class="att-wrap"><button class="att" data-msg="${i}" data-preview="${ai}" title="Preview ${esc(a.filename)}">${body}</button><button class="att-save" data-msg="${i}" data-att="${ai}" title="Save ${esc(a.filename)}" aria-label="Save ${esc(a.filename)}">${icon('download')}</button></span>`;
       }).join('');
       return `<div class="msg">${head}
         ${hasRemote && !remote ? `<div class="img-note">${icon('shield')}<span>Images are hidden so senders can't track when you open this.</span><button class="btn" data-images="${i}">Show</button><button class="btn ghost" data-trust="${i}" title="Always show images from ${esc(m.fromEmail)}">Always for this sender</button></div>` : ''}
@@ -841,6 +871,113 @@ function quick(kind, i, el) {
   else if (kind === 'delete') trash(i);
   else if (kind === 'read') toggleRead(i);
   else if (kind === 'snooze') openSnoozeMenu(i, el);
+}
+// ---------- PDF viewer (PDF.js, drawn inside Pane) ----------
+let pdfjsLib = null;
+const PDF = { doc: null, loading: null, zoom: 1, fit: 1, pages: [], obs: null, token: 0, mi: -1, ai: -1 };
+async function loadPdfJs() {
+  if (pdfjsLib) return pdfjsLib;
+  pdfjsLib = await import('./vendor/pdfjs/pdf.min.mjs');
+  pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdfjs/pdf.worker.min.mjs', location.href).href;
+  return pdfjsLib;
+}
+async function previewAttachment(mi, ai) {
+  const m = S.thread.messages[mi], a = m.attachments[ai];
+  const token = ++PDF.token;
+  PDF.mi = mi; PDF.ai = ai;
+  $('#pdfName').textContent = a.filename;
+  $('#pdfInfo').textContent = fmtSize(a.size) + ' · Opening…';
+  $('#pdfPages').innerHTML = '<div class="pdf-page loading" style="width:min(820px,90%);aspect-ratio:1/1.3"></div>';
+  $('#pdfWrap').hidden = false;
+  try {
+    const [lib, bytes] = await Promise.all([
+      loadPdfJs(),
+      call('previewAttachment', { account: S.thread.account, messageId: m.id, attachmentId: a.attachmentId, filename: a.filename })
+    ]);
+    if (token !== PDF.token) return;
+    const base = new URL('./vendor/pdfjs/', location.href).href;
+    const loading = lib.getDocument({
+      data: bytes, isEvalSupported: false, enableXfa: false,
+      cMapUrl: base + 'cmaps/', cMapPacked: true, standardFontDataUrl: base + 'standard_fonts/', wasmUrl: base + 'wasm/'
+    });
+    const doc = await loading.promise;
+    if (token !== PDF.token) { loading.destroy(); return; }
+    if (PDF.loading) PDF.loading.destroy();
+    PDF.doc = doc; PDF.loading = loading;
+    $('#pdfInfo').textContent = `${doc.numPages} page${doc.numPages === 1 ? '' : 's'} · ${fmtSize(a.size)}`;
+    // Sizes of every page first (cheap), so the scrollbar is right before anything is drawn.
+    PDF.pages = [];
+    for (let n = 1; n <= doc.numPages; n++) {
+      const p = await doc.getPage(n);
+      if (token !== PDF.token) return;
+      PDF.pages.push({ page: p, w: p.view[2] - p.view[0], h: p.view[3] - p.view[1], drawn: 0, task: null });
+    }
+    const avail = $('#pdfScroll').clientWidth - 48;
+    PDF.fit = Math.min(1.6, avail / Math.max(...PDF.pages.map((p) => p.w)));
+    PDF.zoom = PDF.fit;
+    layoutPdf();
+  } catch (e) {
+    if (token !== PDF.token) return;
+    $('#pdfInfo').textContent = fmtSize(a.size);
+    $('#pdfPages').innerHTML = `<div class="pdf-note">Couldn't open this PDF.<br><span class="small">${esc(e.message || String(e))}</span></div>`;
+  }
+}
+function layoutPdf() {
+  if (PDF.obs) PDF.obs.disconnect();
+  $('#pdfZoomLbl').textContent = Math.round((PDF.zoom / PDF.fit) * 100) + '%';
+  const box = $('#pdfPages');
+  box.innerHTML = PDF.pages.map((p, i) =>
+    `<div class="pdf-page loading" data-i="${i}" data-n="${i + 1} / ${PDF.pages.length}" style="width:${Math.round(p.w * PDF.zoom)}px;height:${Math.round(p.h * PDF.zoom)}px"></div>`).join('');
+  PDF.pages.forEach((p) => { if (p.task) p.task.cancel(); p.task = null; p.drawn = 0; });
+  // Draw pages only when they come near the screen.
+  PDF.obs = new IntersectionObserver((entries) => entries.forEach((en) => { if (en.isIntersecting) drawPdfPage(+en.target.dataset.i, en.target); }),
+    { root: $('#pdfScroll'), rootMargin: '600px 0px' });
+  $$('#pdfPages .pdf-page').forEach((el) => PDF.obs.observe(el));
+}
+async function drawPdfPage(i, el) {
+  const p = PDF.pages[i];
+  if (!p || p.drawn === PDF.zoom || p.task) return;
+  const zoom = PDF.zoom;
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  const vp = p.page.getViewport({ scale: zoom * dpr });
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.floor(vp.width); canvas.height = Math.floor(vp.height);
+  p.task = p.page.render({ canvasContext: canvas.getContext('2d'), viewport: vp });
+  try {
+    await p.task.promise;
+    if (zoom !== PDF.zoom) return;
+    el.replaceChildren(canvas); el.classList.remove('loading'); p.drawn = zoom;
+  } catch {} finally { p.task = null; }
+}
+function zoomPdf(dir) {
+  if (!PDF.doc) return;
+  const steps = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+  const rel = PDF.zoom / PDF.fit;
+  let next = 1;
+  if (dir > 0) next = steps.find((s) => s > rel + 0.01) || 3;
+  else if (dir < 0) next = [...steps].reverse().find((s) => s < rel - 0.01) || 0.5;
+  const sc = $('#pdfScroll'), frac = sc.scrollTop / Math.max(1, sc.scrollHeight);
+  PDF.zoom = PDF.fit * next;
+  layoutPdf();
+  sc.scrollTop = frac * sc.scrollHeight;
+}
+function closePdf() {
+  PDF.token++;
+  if (PDF.obs) PDF.obs.disconnect();
+  PDF.pages.forEach((p) => { if (p.task) p.task.cancel(); });
+  PDF.pages = [];
+  if (PDF.loading) { PDF.loading.destroy(); PDF.loading = null; }
+  PDF.doc = null;
+  $('#pdfPages').innerHTML = '';
+  $('#pdfWrap').hidden = true;
+}
+function bindPdf() {
+  $('#pdfClose').addEventListener('click', closePdf);
+  $('#pdfIn').addEventListener('click', () => zoomPdf(1));
+  $('#pdfOut').addEventListener('click', () => zoomPdf(-1));
+  $('#pdfZoomLbl').addEventListener('click', () => zoomPdf(0));
+  $('#pdfSave').addEventListener('click', () => { if (PDF.mi >= 0) saveAttachment(PDF.mi, PDF.ai); });
+  $('#pdfScroll').addEventListener('wheel', (e) => { if (e.ctrlKey) { e.preventDefault(); zoomPdf(e.deltaY < 0 ? 1 : -1); } }, { passive: false });
 }
 async function saveAttachment(mi, ai) {
   const m = S.thread.messages[mi], a = m.attachments[ai];
@@ -1080,6 +1217,9 @@ function paletteItems(q) {
   }
   add('Actions', 'New message', () => openCompose('new'), { key: 'C', ic: 'mail' });
   add('Actions', 'Focus mode: go through mail one by one', enterZen, { key: 'Z', ic: 'zen' });
+  add('Filter', 'Show only unread', () => { toggleFilters(true); setFilter('unread'); }, { ic: 'mail' });
+  add('Filter', 'Show only mail with files', () => { toggleFilters(true); setFilter('files'); }, { ic: 'mail' });
+  add('Filter', 'Show only starred', () => { toggleFilters(true); setFilter('starred'); }, { ic: 'star' });
   if (!narrowMq.matches) add('View', S.settings.sideMini ? 'Expand sidebar' : 'Collapse sidebar to icons', toggleSideMini, { key: 'Ctrl B', ic: 'sidebar' });
   add('Help', 'Keyboard shortcuts', openHelp, { key: '?', ic: 'bolt' });
   add('Help', 'Show the tour', startTour, { ic: 'bolt' });
@@ -1195,6 +1335,13 @@ function relRect(el) {
   return { left: r.left - F.left, top: r.top - F.top, right: r.right - F.left, bottom: r.bottom - F.top, width: r.width, height: r.height };
 }
 function bindWindow() {
+  // Resizing the whole window: pause the blur until it settles (see body.win-resizing in the CSS).
+  let wrTimer;
+  window.addEventListener('resize', () => {
+    document.body.classList.add('win-resizing');
+    clearTimeout(wrTimer);
+    wrTimer = setTimeout(() => document.body.classList.remove('win-resizing'), 180);
+  });
   $('#wMin').addEventListener('click', () => window.glass.minimize());
   $('#wMax').addEventListener('click', () => window.glass.toggleMax());
   $('#wClose').addEventListener('click', () => window.glass.close());
@@ -1242,16 +1389,22 @@ function bindSplits() {
       // Sidebar: drag it narrow and it snaps to icons only; drag it back out to bring the names back.
       const startW = which === 'side' && document.body.classList.contains('side-mini') ? 64 : w0;
       let mini = which === 'side' && document.body.classList.contains('side-mini');
-      const move = (ev) => {
-        const w = startW + ev.clientX - x0;
+      // Apply at most once per screen frame, and only when something changed.
+      let raf = 0, lastX = x0, lastPx = -1;
+      const apply = () => {
+        raf = 0;
+        const w = startW + lastX - x0;
         if (which === 'side') {
-          mini = w < 140;
-          document.body.classList.toggle('side-mini', mini);
+          const m = w < 140;
+          if (m !== mini) { mini = m; document.body.classList.toggle('side-mini', mini); }
           if (mini) return;
         }
-        $('#app').style.setProperty(SPLIT_VAR[which], Math.round(Math.max(min, Math.min(max, w))) + 'px');
+        const px = Math.round(Math.max(min, Math.min(max, w)));
+        if (px !== lastPx) { lastPx = px; $('#app').style.setProperty(SPLIT_VAR[which], px + 'px'); }
       };
+      const move = (ev) => { lastX = ev.clientX; if (!raf) raf = requestAnimationFrame(apply); };
       const up = async () => {
+        if (raf) { cancelAnimationFrame(raf); apply(); }
         sp.removeEventListener('pointermove', move); sp.removeEventListener('pointerup', up);
         document.body.classList.remove('resizing'); sp.classList.remove('drag');
         if (which === 'side') {
@@ -1499,7 +1652,7 @@ function endTour() {
   if (!S.settings.tourDone) saveSettings({ tourDone: true });
 }
 const HELP = [
-  ['Getting around', [['Next / previous email', 'J', 'K'], ['Search your mail', '/'], ['Search or jump to anything', 'Ctrl', 'K'], ['Switch account', 'Ctrl', '1–9'], ['Collapse / expand sidebar', 'Ctrl', 'B'], ['This sheet', '?']]],
+  ['Getting around', [['Next / previous email', 'J', 'K'], ['Search your mail', '/'], ['Filter the list', 'Shift', 'F'], ['Search or jump to anything', 'Ctrl', 'K'], ['Switch account', 'Ctrl', '1–9'], ['Collapse / expand sidebar', 'Ctrl', 'B'], ['This sheet', '?']]],
   ['Reading and writing', [['Reply', 'R'], ['Reply all', 'A'], ['Forward', 'F'], ['New message', 'C'], ['Bigger / smaller text', 'Ctrl', '+ / −'], ['Send (in a message)', 'Ctrl', 'Enter']]],
   ['Tidying up', [['Archive', 'E'], ['Move back to Inbox', 'I'], ['Snooze', 'B'], ['Star', 'S'], ['Mark unread', 'U'], ['Delete', '#']]],
   ['Focus mode', [['Start or stop', 'Z'], ['Keep it, show the next', 'J'], ['Leave', 'Esc']]]
@@ -1620,6 +1773,8 @@ function bind() {
       saveSettings({ trustedSenders: [...new Set([...(S.settings.trustedSenders || []), who])] }).then(() => { renderThread(); toast(`Images from ${who} will always show`); });
       return;
     }
+    const pv = t.closest('[data-preview]');
+    if (pv) { previewAttachment(+pv.dataset.msg, +pv.dataset.preview); return; }
     const att = t.closest('[data-att]');
     if (att) { saveAttachment(+att.dataset.msg, +att.dataset.att); return; }
     const un = t.closest('[data-unsub]');
@@ -1652,6 +1807,9 @@ function bind() {
   });
 
   $('#refreshBtn').addEventListener('click', refreshAll);
+  $('#filterBtn').addEventListener('click', () => toggleFilters());
+  $('#filters').addEventListener('click', (e) => { const b = e.target.closest('[data-filter]'); if (b) setFilter(b.dataset.filter); });
+  $('#list').addEventListener('click', (e) => { if (e.target.closest('[data-clearfilter]')) setFilter(''); });
   $('#composeBtn').addEventListener('click', () => openCompose('new'));
   $('#replyBtn').addEventListener('click', () => openCompose('reply'));
   $('#replyAllBtn').addEventListener('click', () => openCompose('replyAll'));
@@ -1710,6 +1868,7 @@ function bind() {
   $('#closeReader').addEventListener('click', closeReader);
   $('#sideToggle').addEventListener('click', toggleSideMini);
   bindAccountEdit();
+  bindPdf();
   $('#optTray').addEventListener('change', (e) => saveSettings({ closeToTray: e.target.checked }));
   $('#optStartup').addEventListener('change', (e) => saveSettings({ startWithWindows: e.target.checked }));
   $('#exitDemoBtn').addEventListener('click', async () => {
@@ -1765,6 +1924,13 @@ function bind() {
     }
     if (!$('#helpWrap').hidden) { if (k === 'Escape' || k === '?') { e.preventDefault(); $('#helpWrap').hidden = true; } return; }
     if (!$('#acctEditWrap').hidden) { if (k === 'Escape') { e.preventDefault(); closeAccountEdit(); } return; }
+    if (!$('#pdfWrap').hidden) {
+      if (k === 'Escape') { e.preventDefault(); closePdf(); }
+      else if (e.ctrlKey && (k === '=' || k === '+')) { e.preventDefault(); zoomPdf(1); }
+      else if (e.ctrlKey && (k === '-' || k === '_')) { e.preventDefault(); zoomPdf(-1); }
+      else if (e.ctrlKey && k === '0') { e.preventDefault(); zoomPdf(0); }
+      return;
+    }
     if (e.ctrlKey && k.toLowerCase() === 'b') { e.preventDefault(); toggleSideMini(); return; }
     if (!$('#ctxMenu').hidden && k === 'Escape') { hideCtx(); return; }
     if (e.ctrlKey && k.toLowerCase() === 'k') { e.preventDefault(); $('#paletteWrap').hidden ? openPalette() : closePalette(); return; }
@@ -1804,6 +1970,7 @@ function bind() {
     if (k === '?') { e.preventDefault(); openHelp(); return; }
     if (k === 'c') { e.preventDefault(); openCompose('new'); return; }
     if (k === '/') { e.preventDefault(); $('#search').focus(); return; }
+    if (k === 'F') { e.preventDefault(); toggleFilters(); return; }
     if (!S.thread) return;
     if (k === 'r') { e.preventDefault(); openCompose('reply'); }
     else if (k === 'a') { e.preventDefault(); openCompose('replyAll'); }

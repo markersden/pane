@@ -126,7 +126,28 @@ function summarize(m) {
 
 const META = qs({ format: 'metadata', metadataHeaders: ['From', 'To', 'Subject'], fields: 'id,threadId,labelIds,snippet,internalDate,payload/headers' });
 
+// Many Google Workspace (work/school) accounts have Gmail's Primary/Updates/Promotions tabs turned off.
+// Their mail is never put in a category, so "category:primary" finds nothing. Check once per account.
+const tabsCache = new Map();
+async function usesTabs(acc) {
+  const hit = tabsCache.get(acc);
+  if (hit && Date.now() - hit.at < 30 * 60000) return hit.on;
+  const [personal, inbox] = await Promise.all([
+    api(acc, '/labels/CATEGORY_PERSONAL').catch(() => null),
+    api(acc, '/labels/INBOX').catch(() => null)
+  ]);
+  const inboxTotal = (inbox && inbox.messagesTotal) || 0;
+  const on = !!(personal && personal.messagesTotal) || inboxTotal === 0;
+  tabsCache.set(acc, { on, at: Date.now() });
+  return on;
+}
+
 async function list(acc, { label, q, pageToken, max = 30 }) {
+  if (label === 'INBOX' && /\bcategory:\w+/.test(q || '') && !(await usesTabs(acc))) {
+    // No tabs: Primary shows the whole inbox; Updates and Promotions have nothing for this account.
+    if (!/\bcategory:primary\b/.test(q)) return { items: [], nextPageToken: null };
+    q = q.replace(/\bcategory:primary\b/, '').trim();
+  }
   const path = '/messages' + qs({ labelIds: label || undefined, q, pageToken, maxResults: max, fields: 'messages(id),nextPageToken' });
   // Google occasionally answers with an empty body (seen on some Workspace/school accounts): ask once more.
   const res = (await api(acc, path)) || (await api(acc, path)) || {};

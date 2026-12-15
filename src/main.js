@@ -339,6 +339,17 @@ handle('mail:saveAttachment', async ({ account, messageId, attachmentId, filenam
   return filePath;
 });
 
+// PDF preview: Pane's own viewer (PDF.js in the window) draws the pages. The bytes go straight to it;
+// nothing is written to disk.
+handle('mail:previewAttachment', async ({ account, messageId, attachmentId, filename }) => {
+  if (!/\.pdf$/i.test(String(filename || ''))) throw new Error('Only PDFs can be previewed.');
+  const buf = await backend().attachment(account, messageId, attachmentId);
+  if (buf.subarray(0, 5).toString('latin1') !== '%PDF-') throw new Error("This file isn't a readable PDF. Save it instead.");
+  return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+});
+// Older versions opened previews from a temp folder: remove anything left behind.
+try { fs.rmSync(path.join(app.getPath('temp'), 'Pane-preview'), { recursive: true, force: true }); } catch {}
+
 // One-click unsubscribe (RFC 8058): an empty-bodied POST to the sender's https link. Only after the user clicks.
 handle('mail:unsubscribe', async (url) => {
   if (!/^https:\/\//i.test(url)) throw new Error('Not a secure unsubscribe link.');

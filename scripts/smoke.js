@@ -68,7 +68,29 @@ app.whenReady().then(async () => {
     await shot('2b-list-only');
     await clickRow('Trip plan'); await wait(800);
     check('reading panel appears when an email opens', !(await js("document.body.classList.contains('reader-closed')")) && (await js("!document.querySelector('#closeReader').hidden")));
-    check('opens Riya thread', (await h2()) === 'Trip plan for Goa — final itinerary', await h2());
+    check('opens Emma thread', (await h2()) === 'Trip plan for Lisbon — final itinerary', await h2());
+    // PDF preview: Pane's own viewer draws the pages.
+    await until("!!document.querySelector('[data-preview]')");
+    await js("document.querySelector('[data-preview]').click()");
+    const drew = await until("!!document.querySelector('#pdfPages .pdf-page canvas')", 8000);
+    check('PDF preview draws the pages in Pane', drew, await js("document.querySelector('#pdfPages').innerText"));
+    check('PDF preview shows name and page count', (await js("document.querySelector('#pdfName').textContent")) === 'itinerary.pdf' && /1 page/.test(await js("document.querySelector('#pdfInfo').textContent")));
+    await js("document.querySelector('#pdfIn').click()"); await until("!!document.querySelector('#pdfPages .pdf-page canvas')", 5000);
+    check('PDF zoom in', (await js("document.querySelector('#pdfZoomLbl').textContent")) === '110%');
+    await shot('3a-pdf-preview');
+    await js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))"); await wait(200);
+    check('Esc closes the PDF viewer', await js("document.querySelector('#pdfWrap').hidden"));
+    // Quick filters
+    const rowsAll = await js("document.querySelectorAll('#list .row').length");
+    await js("document.querySelector('#filterBtn').click()");
+    await js("document.querySelector('[data-filter=files]').click()");
+    await until("document.querySelectorAll('#list .row').length > 0 && document.querySelectorAll('#list .row').length < " + rowsAll, 4000);
+    const rowsFiles = await js("document.querySelectorAll('#list .row').length");
+    check('Has files filter narrows the list', rowsFiles > 0 && rowsFiles < rowsAll, rowsAll + ' -> ' + rowsFiles);
+    await shot('3b-filters');
+    await js("document.querySelector('#filterBtn').click()");
+    await until("document.querySelectorAll('#list .row').length === " + rowsAll, 4000);
+    check('closing filters shows everything again', (await js("document.querySelectorAll('#list .row').length")) === rowsAll);
     check('thread shows which account', (await js("document.querySelector('.thread-meta').textContent")).includes('sample@gmail.com'));
     check('attachments shown', (await js("document.querySelectorAll('.att').length")) === 2);
     check('marked as read (total 4)', (await count('[data-view=all] .count')) === '4');
@@ -80,7 +102,7 @@ app.whenReady().then(async () => {
     check('right-click menu on an email', (await js("!document.querySelector('#ctxMenu').hidden")) && menu.includes('Reply') && menu.includes('Archive') && menu.includes('Delete'), menu);
     await shot('3c-rightclick');
     await js("[...document.querySelectorAll('#ctxMenu .ctx-item')].find(b => b.textContent.includes('Star')).click()"); await wait(500);
-    check('right-click Star stars that email (open one unchanged)', (await js("S.items.find(m => m.subject.includes('Freelance')).starred")) && (await h2()) === 'Trip plan for Goa — final itinerary');
+    check('right-click Star stars that email (open one unchanged)', (await js("S.items.find(m => m.subject.includes('Freelance')).starred")) && (await h2()) === 'Trip plan for Lisbon — final itinerary');
     await js(`document.querySelector('#thread h2').dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true, clientX: 700, clientY: 200}))`); await wait(200);
     check('right-click in the reader offers text size', (await js("document.querySelector('#ctxMenu').textContent")).includes('Bigger text'));
     await js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))"); await wait(100);
@@ -187,7 +209,7 @@ app.whenReady().then(async () => {
     await clickRow('Trip plan'); await wait(600);
     const r0 = await rows();
     await js(`[...document.querySelectorAll('#list .row')].find(r => r.textContent.includes('Freelance')).querySelector('[data-quick=archive]').click()`); await wait(500);
-    check('hover archive on another row keeps the open email', (await rows()) === r0 - 1 && (await h2()) === 'Trip plan for Goa — final itinerary');
+    check('hover archive on another row keeps the open email', (await rows()) === r0 - 1 && (await h2()) === 'Trip plan for Lisbon — final itinerary');
     await js("document.querySelector('#toastAction').click()"); await wait(500);
 
     await palette('slate'); await wait(800);
@@ -259,6 +281,10 @@ app.whenReady().then(async () => {
     // Icon-only sidebar
     await js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'b', ctrlKey: true}))"); await wait(400);
     check('Ctrl+B collapses the sidebar to icons', (await js("document.querySelector('.sidebar').offsetWidth")) <= 70, await js("document.querySelector('.sidebar').offsetWidth"));
+    check('icon sidebar badges are round', await js("[...document.querySelectorAll('.sidebar .count')].every(c => { const r = c.getBoundingClientRect(); return r.width > 0 && Math.abs(r.width - r.height) < 1; })"),
+      await js("[...document.querySelectorAll('.sidebar .count')].map(c => { const r = c.getBoundingClientRect(); return r.width + 'x' + r.height; })"));
+    check('icon sidebar badges show the short number once', await js("[...document.querySelectorAll('.sidebar .count')].every(c => parseFloat(getComputedStyle(c).fontSize) === 0 && getComputedStyle(c, '::after').content.replace(/\"/g, '') === c.dataset.short)"));
+    check('icon sidebar buttons line up', await js("(() => { const xs = [...document.querySelectorAll('.sidebar .folder, .sidebar .acct, #settingsBtn')].map(b => { const r = b.getBoundingClientRect(); return Math.round(r.left + r.width / 2); }); return Math.max(...xs) - Math.min(...xs) <= 1; })()"));
     check('Settings stays visible in the icon sidebar', await js("(() => { const s = document.querySelector('.sidebar').getBoundingClientRect(), b = document.querySelector('#settingsBtn').getBoundingClientRect(); return b.bottom <= s.bottom + 1; })()"));
     check('collapsed sidebar shows no names', await js("[...document.querySelectorAll('.sidebar .name, .zen-text, .settings-btn .label-text')].every(n => n.offsetParent === null)"));
     await shot('6b-icon-sidebar');

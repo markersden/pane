@@ -47,6 +47,10 @@ in a calm grey glass window that sits on your desktop like a real app.
 <td><img src="docs/shots/right-click.png" alt="Right-click menu"><br><b>Right-click anything</b>: reply, archive, star, snooze or delete straight from the list.</td>
 <td><img src="docs/shots/list-view.png" alt="Full-width list"><br><b>Room to breathe</b>: the reading panel stays hidden until you open an email.</td>
 </tr>
+<tr>
+<td><img src="docs/shots/pdf-viewer.png" alt="PDF viewer"><br><b>Read PDFs in Pane</b>: open attachments in a built-in viewer with zoom, without downloading them first.</td>
+<td><img src="docs/shots/filters.png" alt="Quick filters"><br><b>Quick filters</b>: show only unread, starred, important, this week's mail, or mail with files.</td>
+</tr>
 </table>
 
 ## Features
@@ -56,6 +60,9 @@ in a calm grey glass window that sits on your desktop like a real app.
 - Give accounts your own names and icons (Work, Personal, School…)
 - Primary, Updates and Promotions tabs, emails grouped by day, sender logos
 - One-time codes get a **copy** button right in the list
+- **Quick filters** (Shift+F): Unread, Starred, Has files, Important, This week
+- **PDF preview**: read PDF attachments inside Pane, with zoom and Save
+- Works with Google Workspace (school and work) accounts that have inbox tabs turned off
 
 **Getting through it**
 - **Focus mode** (Z): one email at a time, ending with "All clear"

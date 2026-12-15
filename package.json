@@ -1,15 +1,15 @@
 {
   "name": "pane-mail",
   "productName": "Pane",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Pane",
   "author": "markersden",
   "main": "src/main.js",
   "private": true,
   "scripts": {
-    "start": "electron .",
+    "start": "node scripts/copy-pdfjs.js && electron .",
     "icon": "electron scripts/make-icon.js",
-    "dist": "electron-builder --win"
+    "dist": "node scripts/copy-pdfjs.js && electron-builder --win"
   },
   "build": {
     "appId": "app.pane.desktop",
@@ -18,9 +18,12 @@
       "src/**/*",
       "package.json"
     ],
-    "copyright": "© 2026 markersden",
+    "copyright": "Ã‚Â© 2026 markersden",
     "win": {
-      "target": ["nsis", "portable"],
+      "target": [
+        "nsis",
+        "portable"
+      ],
       "icon": "src/assets/icon.ico"
     },
     "nsis": {
@@ -46,6 +49,7 @@
   },
   "devDependencies": {
     "electron": "^45.7.0",
-    "electron-builder": "^26.18.0"
+    "electron-builder": "^26.18.0",
+    "pdfjs-dist": "^6.5.438"
   }
 }

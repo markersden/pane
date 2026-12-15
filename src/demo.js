@@ -2,6 +2,25 @@
 const now = Date.now();
 const H = 3600_000;
 
+// A small, valid one-page PDF so the sample attachments can be previewed.
+function samplePdf(title) {
+  const text = String(title).replace(/[()\\]/g, '');
+  const stream = `BT /F1 28 Tf 72 720 Td (${text}) Tj ET\nBT /F1 14 Tf 72 690 Td (Sample attachment from Pane) Tj ET`;
+  const objs = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'
+  ];
+  let out = '%PDF-1.4\n';
+  const offs = objs.map((o, i) => { const at = out.length; out += `${i + 1} 0 obj\n${o}\nendobj\n`; return at; });
+  const xref = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map((o) => String(o).padStart(10, '0') + ' 00000 n \n').join('');
+  out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(out, 'latin1');
+}
+
 const ACCOUNTS = [
   { id: 'demo_personal', email: 'sample@gmail.com' },
   { id: 'demo_work', email: 'work.sample@gmail.com' }
@@ -19,18 +38,18 @@ function mk(acc, from, fromEmail, subject, text, hoursAgo, labels, extra = {}) {
 
 const P = 'demo_personal', W = 'demo_work';
 const messages = [
-  mk(P, 'Riya Kapoor', 'riya@example.com', 'Trip plan for Goa — final itinerary',
-    'Hey both,\n\nLocked everything in. We fly out Friday morning and check in at the villa by 2 pm. Day two is the boat trip, so pack light and bring sunscreen.\n\nI\'ve attached the bookings below. Let me know by Wednesday if anything needs changing.\n\n— Riya',
+  mk(P, 'Emma Clarke', 'emma@example.com', 'Trip plan for Lisbon — final itinerary',
+    'Hey both,\n\nLocked everything in. We fly out Friday morning and check in at the villa by 2 pm. Day two is the boat trip, so pack light and bring sunscreen.\n\nI\'ve attached the bookings below. Let me know by Wednesday if anything needs changing.\n\n— Emma',
     0.5, ['INBOX', 'UNREAD', 'CATEGORY_PERSONAL', 'Label_travel'],
     { attachments: [{ attachmentId: 'a1', filename: 'itinerary.pdf', mimeType: 'application/pdf', size: 245760 }, { attachmentId: 'a2', filename: 'villa-booking.pdf', mimeType: 'application/pdf', size: 1153434 }] }),
-  mk(W, 'Arjun Singh', 'arjun@example.com', 'Re: Freelance invoice #0142',
-    'Paid today, should reflect by tomorrow. Thanks for turning it around so quickly!\n\nArjun', 2, ['INBOX', 'UNREAD', 'CATEGORY_PERSONAL']),
-  mk(P, 'Flight desk', 'no-reply@example.com', 'Your e-ticket: DEL → GOI, 19 Dec',
+  mk(W, 'James Carter', 'james@example.com', 'Re: Freelance invoice #0142',
+    'Paid today, should reflect by tomorrow. Thanks for turning it around so quickly!\n\nJames', 2, ['INBOX', 'UNREAD', 'CATEGORY_PERSONAL']),
+  mk(P, 'Flight desk', 'no-reply@example.com', 'Your e-ticket: LHR → LIS, 19 Dec',
     'Booking confirmed.', 3, ['INBOX', 'UNREAD', 'CATEGORY_UPDATES', 'Label_travel'],
-    { html: '<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;background:#ffffff;color:#1a1a1a;border-radius:12px;overflow:hidden;border:1px solid #e5e5e5"><div style="background:#0f4c81;color:#fff;padding:20px 24px;font-size:20px;font-weight:bold">Booking confirmed</div><div style="padding:24px"><p>Hi,</p><p>Your flight <b>DEL → GOI</b> on <b>19 Dec</b> is confirmed.</p><table style="width:100%;border-collapse:collapse;margin:16px 0"><tr><td style="padding:8px;border-bottom:1px solid #eee;color:#666">Departure</td><td style="padding:8px;border-bottom:1px solid #eee">07:40</td></tr><tr><td style="padding:8px;border-bottom:1px solid #eee;color:#666">Arrival</td><td style="padding:8px;border-bottom:1px solid #eee">10:15</td></tr><tr><td style="padding:8px;color:#666">Seat</td><td style="padding:8px">14C</td></tr></table><p><a href="https://example.com/checkin" style="display:inline-block;background:#0f4c81;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none">Web check-in</a></p><p style="color:#888;font-size:12px">Web check-in opens 48 hours before departure.</p></div></div>' }),
-  mk(W, 'Priya Nair', 'priya@example.com', 'Design review moved to Thursday',
+    { html: '<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;background:#ffffff;color:#1a1a1a;border-radius:12px;overflow:hidden;border:1px solid #e5e5e5"><div style="background:#0f4c81;color:#fff;padding:20px 24px;font-size:20px;font-weight:bold">Booking confirmed</div><div style="padding:24px"><p>Hi,</p><p>Your flight <b>LHR → LIS</b> on <b>19 Dec</b> is confirmed.</p><table style="width:100%;border-collapse:collapse;margin:16px 0"><tr><td style="padding:8px;border-bottom:1px solid #eee;color:#666">Departure</td><td style="padding:8px;border-bottom:1px solid #eee">07:40</td></tr><tr><td style="padding:8px;border-bottom:1px solid #eee;color:#666">Arrival</td><td style="padding:8px;border-bottom:1px solid #eee">10:15</td></tr><tr><td style="padding:8px;color:#666">Seat</td><td style="padding:8px">14C</td></tr></table><p><a href="https://example.com/checkin" style="display:inline-block;background:#0f4c81;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none">Web check-in</a></p><p style="color:#888;font-size:12px">Web check-in opens 48 hours before departure.</p></div></div>' }),
+  mk(W, 'Olivia Bennett', 'pemma@example.com', 'Design review moved to Thursday',
     'Hi! Quick heads-up: the design review is now Thursday 3 pm. Same room. Bring the latest mockups if you can.', 5, ['INBOX', 'UNREAD', 'CATEGORY_PERSONAL']),
-  mk(P, 'Neha Verma', 'neha@example.com', 'Photos from Saturday',
+  mk(P, 'Sophie Hughes', 'sophie@example.com', 'Photos from Saturday',
     '32 photos shared with you. The sunset ones came out really well, have a look when you get a chance.', 26, ['INBOX', 'CATEGORY_PERSONAL', 'STARRED']),
   mk(P, 'Dev Weekly', 'digest@example.com', 'This week: faster builds, smaller bundles',
     'Five tools worth trying, plus a deep dive into how incremental builds actually work.', 30, ['INBOX', 'CATEGORY_PROMOTIONS'],
@@ -68,6 +87,10 @@ function matches(m, label, q) {
     s = s.replace(cat[0], '');
   }
   if (/is:unread/.test(s)) { if (!m.labelIds.includes('UNREAD')) return false; s = s.replace('is:unread', ''); }
+  if (/is:starred/.test(s)) { if (!m.labelIds.includes('STARRED')) return false; s = s.replace('is:starred', ''); }
+  if (/is:important/.test(s)) { if (!m.labelIds.includes('IMPORTANT')) return false; s = s.replace('is:important', ''); }
+  if (/has:attachment/.test(s)) { if (!(m.attachments || []).length) return false; s = s.replace('has:attachment', ''); }
+  if (/newer_than:7d/.test(s)) { if (m.date < now - 7 * 24 * H) return false; s = s.replace('newer_than:7d', ''); }
   const IN = { inbox: 'INBOX', sent: 'SENT', drafts: 'DRAFT', spam: 'SPAM', trash: 'TRASH' };
   for (const [, name] of s.matchAll(/-in:(\w+)/g)) if (IN[name] && m.labelIds.includes(IN[name])) return false;
   s = s.replace(/-in:\w+/g, '').trim().toLowerCase();
@@ -103,7 +126,9 @@ module.exports = {
   async modifyThread(acc, id, add = [], remove = []) { byThread(acc, id).forEach((m) => mod(m, add, remove)); return {}; },
   async trashThread(acc, id) { byThread(acc, id).forEach((m) => { m.wasInbox = m.labelIds.includes('INBOX'); mod(m, ['TRASH'], ['INBOX']); }); return {}; },
   async untrashThread(acc, id) { byThread(acc, id).forEach((m) => mod(m, m.wasInbox ? ['INBOX'] : [], ['TRASH'])); return {}; },
-  async attachment() { return Buffer.from('This is a sample attachment from Pane demo mode.\n', 'utf8'); },
+  async attachment(acc, messageId, attachmentId) {
+    return attachmentId === 'a1' || attachmentId === 'a2' ? samplePdf(attachmentId === 'a1' ? 'Lisbon itinerary' : 'Villa booking') : Buffer.from('This is a sample attachment from Pane demo mode.\n', 'utf8');
+  },
   async send(acc, { to, subject, body, threadId }) {
     const m = mk(acc, 'Me', 'me@example.com', subject || '(no subject)', body || '', 0, ['SENT']);
     if (threadId) m.threadId = threadId;

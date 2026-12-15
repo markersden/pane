@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data: https:; frame-src 'self' about:; connect-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data: https:; frame-src 'self' about:; connect-src 'self'">
 <title>Pane</title>
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -47,6 +47,22 @@
     </div>
   </div>
 </main>
+
+<!-- PDF viewer -->
+<div id="pdfWrap" class="pdf-wrap" hidden>
+  <div class="pdf-bar">
+    <span class="pdf-badge">PDF</span>
+    <div class="pdf-title"><b class="ell" id="pdfName"></b><span class="muted small" id="pdfInfo"></span></div>
+    <div class="pdf-zoom">
+      <button id="pdfOut" title="Zoom out (Ctrl −)" aria-label="Zoom out"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button>
+      <button id="pdfZoomLbl" title="Fit to width (Ctrl 0)">100%</button>
+      <button id="pdfIn" title="Zoom in (Ctrl +)" aria-label="Zoom in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg></button>
+    </div>
+    <button class="btn" id="pdfSave"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Save</button>
+    <button class="pdf-close" id="pdfClose" title="Close (Esc)" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <div class="pdf-scroll" id="pdfScroll"><div class="pdf-pages" id="pdfPages"></div></div>
+</div>
 
 <!-- Rename an account and pick its icon -->
 <div id="acctEditWrap" class="ae-wrap" hidden>
@@ -99,6 +115,7 @@
         <div class="list-meta">
           <button class="btn ghost sm-btn" id="moveAllBtn" hidden>Move all to Inbox</button>
           <span class="muted" id="unreadNote"></span>
+          <button class="icon-btn sm" id="filterBtn" aria-label="Filter" title="Filter (F)" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg></button>
           <button class="icon-btn sm" id="refreshBtn" aria-label="Refresh" title="Refresh"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 10-2.3 5.7M20 4v7h-7"/></svg></button>
         </div>
       </div>
@@ -111,6 +128,14 @@
         <button role="tab" data-cat="primary" class="on">Primary</button>
         <button role="tab" data-cat="updates">Updates</button>
         <button role="tab" data-cat="promotions">Promotions</button>
+      </div>
+      <div class="filters" id="filters" hidden>
+        <button data-filter="" class="on">All</button>
+        <button data-filter="unread">Unread</button>
+        <button data-filter="starred">Starred</button>
+        <button data-filter="files">Has files</button>
+        <button data-filter="important">Important</button>
+        <button data-filter="week">This week</button>
       </div>
     </div>
     <div id="listError" class="list-error" hidden></div>

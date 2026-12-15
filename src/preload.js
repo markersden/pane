@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld('glass', {
   untrashThread: call('mail:untrashThread'),
   send: call('mail:send'),
   saveAttachment: call('mail:saveAttachment'),
+  previewAttachment: call('mail:previewAttachment'),
   unsubscribe: call('mail:unsubscribe'),
   snoozes: call('snooze:list'),
   snooze: call('snooze:add'),
