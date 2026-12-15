@@ -4,8 +4,6 @@ const call = (channel) => (...args) => ipcRenderer.invoke(channel, ...args);
 
 contextBridge.exposeInMainWorld('glass', {
   state: call('app:state'),
-  getConfig: call('config:get'),
-  setConfig: call('config:set'),
   addAccount: call('accounts:add'),
   removeAccount: call('accounts:remove'),
   fillAccounts: call('accounts:fill'),

@@ -84,10 +84,6 @@ module.exports = {
     return next;
   },
 
-  getConfig: () => readJson('config.json', { clientId: '', clientSecret: '' }),
-  setConfig: ({ clientId, clientSecret }) =>
-    writeJson('config.json', { clientId: String(clientId || '').trim(), clientSecret: String(clientSecret || '').trim() }),
-
   listAccounts: () => accounts().map(({ id, email }) => ({ id, email })),
   getAccount: (id) => accounts().find((a) => a.id === id) || null,
   upsertAccount(acc) {

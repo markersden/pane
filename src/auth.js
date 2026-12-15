@@ -9,8 +9,7 @@ const store = require('./store');
 
 const SCOPES = ['https://www.googleapis.com/auth/gmail.modify'];
 
-// The app's own Google key, shipped in src/oauth-client.json (see oauth-client.example.json).
-// If it's missing, fall back to a key the user entered under "Use your own Google key".
+// Pane's Google sign-in key. It is packed into the release .exe and is not part of the source code.
 function builtInClient() {
   try {
     const c = JSON.parse(fs.readFileSync(path.join(__dirname, 'oauth-client.json'), 'utf8'));
@@ -20,11 +19,7 @@ function builtInClient() {
   } catch {}
   return null;
 }
-function client(preferOwn) {
-  const own = store.getConfig();
-  if (preferOwn && own.clientId) return own;
-  return builtInClient() || (own.clientId ? own : { clientId: '', clientSecret: '' });
-}
+const client = () => builtInClient() || { clientId: '', clientSecret: '' };
 const b64url = (buf) => buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
 class AuthRequired extends Error {
@@ -53,9 +48,9 @@ async function postForm(url, params) {
 }
 
 // Opens Google's sign-in in the browser; resolves with a token set (not yet tied to an account).
-async function signIn(preferOwn) {
-  const { clientId, clientSecret } = client(preferOwn);
-  if (!clientId) throw new Error('No Google key is set up. Add your own Google key under Advanced.');
+async function signIn() {
+  const { clientId, clientSecret } = client();
+  if (!clientId) throw new Error('This copy of Pane can’t sign in to Google. Download Pane.exe from the Releases page on GitHub.');
 
   const verifier = b64url(crypto.randomBytes(32));
   const challenge = b64url(crypto.createHash('sha256').update(verifier).digest());
@@ -120,7 +115,7 @@ async function getAccessToken(accountId) {
   if (t.access_token && t.expiry - 60_000 > Date.now()) return t.access_token;
   if (!refreshing.has(accountId)) {
     refreshing.set(accountId, (async () => {
-      const { clientId, clientSecret } = t.clientId ? t : client(false);
+      const { clientId, clientSecret } = t.clientId ? t : client();
       try {
         const tok = await postForm('https://oauth2.googleapis.com/token', {
           client_id: clientId, client_secret: clientSecret, refresh_token: t.refresh_token, grant_type: 'refresh_token'

@@ -22,7 +22,7 @@ const accountList = () => (demoMode ? demo.ACCOUNTS : store.listAccounts());
     const old = path.join(appData, 'Glass Mail');
     if (!fs.existsSync(old) || fs.existsSync(path.join(now, 'settings.json'))) return;
     fs.mkdirSync(now, { recursive: true });
-    for (const f of ['settings.json', 'config.json', 'accounts.bin', 'tokens.bin', 'snoozes.bin', 'cache.bin']) {
+    for (const f of ['settings.json', 'accounts.bin', 'tokens.bin', 'snoozes.bin', 'cache.bin']) {
       if (fs.existsSync(path.join(old, f))) fs.copyFileSync(path.join(old, f), path.join(now, f));
     }
   } catch {}
@@ -177,22 +177,15 @@ ipcMain.on('win:resizeMove', (_e, { edge, dx, dy }) => {
 handle('app:state', () => ({
   demo: demoMode,
   hasBuiltInKey: auth.hasBuiltInClient(),
-  hasConfig: !!store.getConfig().clientId,
   accounts: accountList(),
   signedIn: demoMode || store.listAccounts().length > 0,
   settings: store.getSettings()
 }));
-handle('config:get', () => ({ clientId: store.getConfig().clientId, hasSecret: !!store.getConfig().clientSecret }));
-handle('config:set', (cfg) => {
-  const old = store.getConfig();
-  store.setConfig({ clientId: cfg.clientId || old.clientId, clientSecret: cfg.clientSecret || old.clientSecret });
-  return true;
-});
 
 // Adds (or re-authorises) an account through Google's sign-in page.
-handle('accounts:add', async (preferOwn) => {
+handle('accounts:add', async () => {
   demoMode = false;
-  const tokens = await auth.signIn(!!preferOwn);
+  const tokens = await auth.signIn();
   const tmp = store.newId();
   store.upsertAccount({ id: tmp, email: '', tokens });
   try {

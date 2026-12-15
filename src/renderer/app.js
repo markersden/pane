@@ -1578,15 +1578,7 @@ function bind() {
     }
   }
   $('#googleBtn').addEventListener('click', () =>
-    attempt($('#googleBtn'), 'Waiting for Google in your browser…', () => call('addAccount', false)));
-  $('#setupForm').addEventListener('submit', (e) => {
-    e.preventDefault();
-    attempt($('#signInBtn'), 'Waiting for Google in your browser…', async () => {
-      const clientId = $('#clientId').value.trim(), clientSecret = $('#clientSecret').value.trim();
-      if (clientId) await call('setConfig', { clientId, clientSecret });
-      return call('addAccount', true);
-    });
-  });
+    attempt($('#googleBtn'), 'Waiting for Google in your browser…', () => call('addAccount')));
   $('#demoBtn').addEventListener('click', async () => {
     S.accounts = await call('startDemo');
     S.demo = true; S.view = 'all'; S.threads.clear();
@@ -1661,16 +1653,11 @@ function bind() {
   S.settings = st.settings;
   S.demo = st.demo;
   S.accounts = st.accounts;
-  // No built-in Google key (e.g. built from source without one): open "use your own Google key" instead.
+  // A copy built from source has no Google sign-in; it can still show sample mail.
   $('#googleBlock').hidden = !st.hasBuiltInKey;
   $('#noKeyNote').hidden = st.hasBuiltInKey;
-  $('#advanced').open = !st.hasBuiltInKey;
-  $('#signInBtn').classList.toggle('primary', !st.hasBuiltInKey);
   applyWallpaper(S.settings.wallpaper);
   applyLayout();
-  const cfg = await call('getConfig');
-  $('#clientId').value = cfg.clientId || '';
-  if (cfg.hasSecret) $('#clientSecret').placeholder = 'Saved (leave empty to keep)';
   if (st.signedIn && S.accounts.length) showApp(); else showSetup();
   updateBadge();
 })();

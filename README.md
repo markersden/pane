@@ -76,21 +76,8 @@ npm install
 npm start
 ```
 
-Click **Try with sample mail** to explore without an account.
-
-To sign in with a build from source you need a Google key (the release .exe has one built in):
-either paste your own under **Advanced: use your own Google key** on the sign-in screen, or set up a
-built-in one:
-
-1. Create a project at https://console.cloud.google.com/projectcreate
-2. Enable the Gmail API: https://console.cloud.google.com/apis/library/gmail.googleapis.com
-3. Google Auth Platform → Branding / Audience: **External**, add the scope
-   `https://www.googleapis.com/auth/gmail.modify`, and add test users (or publish the app).
-4. Clients → **Create client → Desktop app**.
-5. Save the downloaded JSON as `src/oauth-client.json` (or fill in `src/oauth-client.example.json` and rename it).
-
-`src/oauth-client.json` is in `.gitignore`, so it stays out of the repo but is packed into the `.exe`
-you build with `npm run dist` (output in `dist/`).
+A copy built from source opens with **Try with sample mail**. To use Pane with your Gmail, download
+Pane.exe from the releases page.
 
 ## Test
 

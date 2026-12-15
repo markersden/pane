@@ -37,17 +37,8 @@
       <button type="button" class="btn primary big" id="googleBtn">Continue with Google</button>
       <p class="muted small">Your browser opens Google's sign-in page. If Google says the app isn't verified yet, click <b>Continue</b> (or <b>Advanced</b>, then <b>Go to Pane</b>).</p>
     </div>
-    <p id="noKeyNote" class="muted" hidden>This copy of Pane was built without a Google key. Add your own below to sign in.</p>
+    <p id="noKeyNote" class="muted" hidden>This copy of Pane can't sign in to Google. Download Pane.exe from the Releases page on GitHub, or try it with sample mail.</p>
     <p id="setupError" class="error" hidden></p>
-    <details class="advanced" id="advanced">
-      <summary>Advanced: use your own Google key</summary>
-      <form id="setupForm" class="setup-form">
-        <p class="muted small">For people who made their own OAuth client (Desktop app) in Google Cloud Console.</p>
-        <label>Client ID<input id="clientId" autocomplete="off" spellcheck="false" placeholder="…apps.googleusercontent.com"></label>
-        <label>Client secret<input id="clientSecret" type="password" autocomplete="off" spellcheck="false" placeholder="GOCSPX-…"></label>
-        <button type="submit" class="btn" id="signInBtn">Sign in with my key</button>
-      </form>
-    </details>
     <div class="setup-foot">
       <button type="button" class="link-btn" id="demoBtn">Just looking? Try with sample mail</button>
       <button type="button" class="link-btn" id="setupCancel" hidden>Back to my mail</button>
