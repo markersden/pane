@@ -111,6 +111,10 @@ const accColor = (id) => ACC_COLORS[Math.max(0, S.accounts.findIndex((a) => a.id
 const accEmail = (id) => (accById(id) || {}).email || '';
 // Your own name for an account ("Work", "Personal") and the icon shown for it.
 const accMeta = (id) => ((S.settings.accountMeta || {})[id]) || {};
+// School and work (Google Workspace) accounts usually have Gmail's inbox tabs off, so they start as one inbox.
+// Same rule as main.js. An explicit choice in the account dialog wins.
+const tabsOffByDefault = (email) => !!email && !/@(gmail|googlemail)\.com$/i.test(email);
+const accNoTabs = (id) => { const m = accMeta(id); return typeof m.noTabs === 'boolean' ? m.noTabs : tabsOffByDefault(accEmail(id)); };
 const accName = (id) => accMeta(id).name || accEmail(id) || 'Gmail';
 const accLabel = (id) => (accMeta(id).name ? `${accMeta(id).name} · ${accEmail(id)}` : accEmail(id) || 'Gmail');
 function accAvatar(id, size = 'xs') {
@@ -367,7 +371,7 @@ function dedupeThreads(items) {
 async function loadList({ append = false, keepSelection = false, silent = false } = {}) {
   const token = ++S.loadToken;
   // A single account set to "all mail in one inbox" has no tabs: always its Primary (= whole inbox).
-  const oneNoTabs = S.view !== 'all' && !!accMeta(S.view).noTabs;
+  const oneNoTabs = S.view !== 'all' && accNoTabs(S.view);
   if (oneNoTabs && S.category !== 'primary') { S.category = 'primary'; $$('#tabs [data-cat]').forEach((b) => b.classList.toggle('on', b.dataset.cat === 'primary')); }
   const inbox = S.folder === 'INBOX' && !S.search;
   $('#tabs').hidden = !inbox || oneNoTabs;
@@ -1574,7 +1578,7 @@ function openAccountEdit(id) {
   aeIcon = m.icon || '';
   $('#aeEmail').textContent = accEmail(id);
   $('#aeName').value = m.name || '';
-  $('#aeNoTabs').checked = !!m.noTabs;
+  $('#aeNoTabs').checked = accNoTabs(id);
   $('#aeIcons').innerHTML = ACC_ICON_CHOICES.map((i) =>
     `<button type="button" data-i="${i}" title="${i ? i[0].toUpperCase() + i.slice(1) : 'First letter'}">${i ? icon(i) : `<b>${esc(initial(accEmail(id)).toUpperCase())}</b>`}</button>`).join('');
   aeRefresh();
@@ -1588,8 +1592,10 @@ async function saveAccountEdit() {
   const meta = { ...(S.settings.accountMeta || {}) };
   const name = $('#aeName').value.trim().slice(0, 24);
   const noTabs = $('#aeNoTabs').checked;
-  const tabsChanged = noTabs !== !!accMeta(aeId).noTabs;
-  if (name || aeIcon || noTabs) meta[aeId] = { name, icon: aeIcon, ...(noTabs ? { noTabs: true } : {}) }; else delete meta[aeId];
+  const tabsChanged = noTabs !== accNoTabs(aeId);
+  // Remember the tabs choice only when it differs from the default for this kind of account.
+  const custom = noTabs !== tabsOffByDefault(accEmail(aeId));
+  if (name || aeIcon || custom) meta[aeId] = { name, icon: aeIcon, ...(custom ? { noTabs } : {}) }; else delete meta[aeId];
   await saveSettings({ accountMeta: meta });
   closeAccountEdit();
   renderAccounts(); renderList(); if (S.thread) renderThread();

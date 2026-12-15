@@ -296,8 +296,11 @@ handle('mail:list', async ({ accounts, label, q, pageToken }) => {
   const ids = tokens ? accounts.filter((a) => tokens[a]) : accounts;
   const results = await Promise.all(ids.map(async (acc) => {
     try {
+      // School/work accounts (not @gmail.com) default to one inbox; an explicit choice in Pane wins.
       const meta = (store.getSettings().accountMeta || {})[acc] || {};
-      const r = await backend().list(acc, { label, q, pageToken: tokens ? tokens[acc] : undefined, noTabs: !!meta.noTabs });
+      const email = (accountList().find((a) => a.id === acc) || {}).email || '';
+      const noTabs = typeof meta.noTabs === 'boolean' ? meta.noTabs : (!!email && !/@(gmail|googlemail)\.com$/i.test(email));
+      const r = await backend().list(acc, { label, q, pageToken: tokens ? tokens[acc] : undefined, noTabs });
       r.items.forEach((m) => { m.account = acc; });
       if (!tokens) cachePut(cacheKey(acc, label, q), r.items);
       return { acc, r };
