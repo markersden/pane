@@ -6,10 +6,13 @@ A calm, dark glass Gmail client for Windows.
 
 ## Download
 
-Get **Pane.exe** from the [latest release](../../releases/latest). It's a single portable file:
-double-click it to run, with no installer and nothing to set up.
+Get **Pane-Setup.exe** from the [latest release](../../releases/latest) and run it. The installer lets
+you install just for you or for everyone on the PC, choose the folder, and adds Pane to the Start menu
+and desktop. Uninstall it any time from **Settings → Apps**.
 
-1. Click **Continue with Google** and pick your Gmail account in the browser.
+Prefer not to install? **Pane-Portable.exe** in the same release runs straight away from anywhere.
+
+1. Open Pane and click **Continue with Google**, then pick your Gmail account in the browser.
 2. Google shows "Google hasn't verified this app". Click **Advanced → Go to Pane** (you only see this once).
 3. Your inbox opens. A short tour shows you around; press **?** any time for shortcuts.
 

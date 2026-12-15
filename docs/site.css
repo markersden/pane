@@ -1,0 +1,36 @@
+:root { --text: #f2f3f5; --muted: rgba(242,243,245,.62); --line: rgba(255,255,255,.12); }
+* { box-sizing: border-box; }
+html { background: #17181c; }
+body {
+  margin: 0; color: var(--text); font: 16px/1.65 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  background: radial-gradient(1100px 700px at 15% -10%, #3a3d44 0%, transparent 60%),
+              radial-gradient(900px 600px at 100% 10%, #2a2c31 0%, transparent 55%), #17181c;
+  min-height: 100vh;
+}
+a { color: #dfe7f5; }
+.wrap { max-width: 980px; margin: 0 auto; padding: 0 24px; }
+header.top { display: flex; align-items: center; gap: 12px; padding: 22px 0; }
+header.top img { width: 34px; height: 34px; }
+header.top b { font-size: 18px; letter-spacing: -.01em; }
+header.top nav { margin-left: auto; display: flex; gap: 20px; font-size: 14px; }
+header.top nav a { color: var(--muted); text-decoration: none; }
+header.top nav a:hover { color: var(--text); }
+.hero { padding: 56px 0 34px; text-align: center; }
+.hero h1 { font-size: clamp(36px, 6vw, 60px); line-height: 1.08; letter-spacing: -.03em; margin: 0 0 16px; }
+.hero p { color: var(--muted); font-size: 19px; max-width: 620px; margin: 0 auto 28px; }
+.btn { display: inline-flex; align-items: center; gap: 8px; height: 48px; padding: 0 26px; border-radius: 99px; text-decoration: none; font-weight: 600; }
+.btn.primary { background: #f2f3f5; color: #17181c; box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+.btn.ghost { color: var(--text); border: 1px solid var(--line); background: rgba(255,255,255,.05); margin-left: 8px; }
+.small { color: var(--muted); font-size: 13px; margin-top: 14px; }
+.shot { margin: 30px auto 0; display: block; width: 100%; border-radius: 22px; border: 1px solid var(--line); box-shadow: 0 30px 80px rgba(0,0,0,.5); }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; padding: 56px 0; }
+.card { padding: 22px 22px 18px; border-radius: 20px; background: rgba(255,255,255,.05); border: 1px solid var(--line); }
+.card h3 { margin: 0 0 6px; font-size: 17px; }
+.card p { margin: 0; color: var(--muted); font-size: 15px; }
+.doc { max-width: 760px; padding: 20px 0 60px; }
+.doc h1 { font-size: 40px; letter-spacing: -.02em; margin: 20px 0 4px; }
+.doc h2 { font-size: 21px; margin: 34px 0 8px; }
+.doc p, .doc li { color: rgba(242,243,245,.86); }
+.doc .muted { color: var(--muted); }
+footer { border-top: 1px solid var(--line); padding: 26px 0 40px; color: var(--muted); font-size: 14px; display: flex; gap: 20px; flex-wrap: wrap; }
+footer a { color: var(--muted); }

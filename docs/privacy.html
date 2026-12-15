@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy policy · Pane</title>
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a href="index.html"><img src="icon.png" alt="Pane home"></a>
+    <b>Pane</b>
+    <nav><a href="index.html">Home</a><a href="https://github.com/markersden/pane">GitHub</a></nav>
+  </header>
+
+  <main class="doc">
+    <h1>Privacy policy</h1>
+    <p class="muted">Last updated 15 December 2026</p>
+
+    <p>Pane is a desktop email app for Windows that shows your Gmail. This policy explains what Pane does
+      with your information. The short version: your mail goes only between your PC and Google. Nobody
+      else, including the people who make Pane, can see it.</p>
+
+    <h2>What Pane accesses</h2>
+    <p>When you click <b>Continue with Google</b>, Google asks you to allow Pane to read, organise and send
+      your Gmail (the <code>gmail.modify</code> permission). Pane uses this only to:</p>
+    <ul>
+      <li>show your emails, folders, labels and attachments;</li>
+      <li>do what you ask: archive, delete, star, mark read or unread, snooze, move to inbox and unsubscribe;</li>
+      <li>send the emails you write and reply to;</li>
+      <li>check for new mail so it can notify you.</li>
+    </ul>
+    <p>Pane can't permanently delete your mail, and it never sees your Google password.</p>
+
+    <h2>Where your information is kept</h2>
+    <p>Pane has no servers. Everything it keeps stays on your own PC, in your Windows user folder
+      (<code>%APPDATA%\Pane</code>):</p>
+    <ul>
+      <li>the sign-in token Google gives Pane for each account, encrypted with Windows' own per-user encryption;</li>
+      <li>a small cache of inbox headers and previews, so Pane opens instantly (also encrypted);</li>
+      <li>your snoozes and your settings.</li>
+    </ul>
+    <p>Email bodies aren't saved to disk; Pane fetches them from Google when you open them. Attachments
+      are saved only where you choose.</p>
+
+    <h2>What Pane doesn't do</h2>
+    <ul>
+      <li>It doesn't send your email or any personal information to the makers of Pane or anyone else.</li>
+      <li>It has no analytics, tracking or advertising.</li>
+      <li>It doesn't sell, share or transfer your data, and doesn't use it to train AI models.</li>
+    </ul>
+    <p>Pane connects only to Google (to sign in and use Gmail) and, to show sender logos, Google's public
+      website icon service, which receives the sender's web address (for example <i>medium.com</i>) but
+      never your email. You can turn sender logos off in Settings. Images inside emails stay blocked until you
+      choose to show them. When you click <b>Unsubscribe</b>, Pane contacts the sender's unsubscribe address.</p>
+
+    <h2>Google API data</h2>
+    <p>Pane's use and transfer of information received from Google APIs adheres to the
+      <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>,
+      including the Limited Use requirements.</p>
+
+    <h2>Removing your data</h2>
+    <p>In Pane, open <b>Settings</b> and sign out of an account. This deletes its token and cached mail
+      from your PC and tells Google to revoke Pane's access. You can also remove Pane's access any time at
+      <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>. Uninstalling Pane
+      and deleting the <code>%APPDATA%\Pane</code> folder removes everything Pane stored.</p>
+
+    <h2>Children</h2>
+    <p>Pane isn't directed at children under 13.</p>
+
+    <h2>Changes and contact</h2>
+    <p>If this policy changes, the new version will be posted on this page with a new date. Questions?
+      Open an issue at <a href="https://github.com/markersden/pane/issues">github.com/markersden/pane/issues</a>.</p>
+  </main>
+
+  <footer>
+    <span>© 2026 Pane</span>
+    <a href="index.html">Home</a>
+    <a href="https://github.com/markersden/pane/issues">Support</a>
+  </footer>
+</div>
+</body>
+</html>

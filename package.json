@@ -1,7 +1,7 @@
 {
   "name": "pane-mail",
   "productName": "Pane",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A calm, dark glass Gmail client for Windows",
   "author": "markersden",
   "main": "src/main.js",
@@ -9,7 +9,7 @@
   "scripts": {
     "start": "electron .",
     "icon": "electron scripts/make-icon.js",
-    "dist": "electron-builder --win portable"
+    "dist": "electron-builder --win"
   },
   "build": {
     "appId": "app.pane.mail",
@@ -18,12 +18,29 @@
       "src/**/*",
       "package.json"
     ],
+    "copyright": "© 2026 markersden",
     "win": {
-      "target": "portable",
+      "target": ["nsis", "portable"],
       "icon": "src/assets/icon.ico"
     },
+    "nsis": {
+      "artifactName": "Pane-Setup.exe",
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Pane",
+      "uninstallDisplayName": "Pane",
+      "installerIcon": "src/assets/icon.ico",
+      "uninstallerIcon": "src/assets/icon.ico",
+      "installerHeaderIcon": "src/assets/icon.ico",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false
+    },
     "portable": {
-      "artifactName": "Pane.exe"
+      "artifactName": "Pane-Portable.exe"
     }
   },
   "devDependencies": {
