@@ -15,9 +15,7 @@ double-click it to run, with no installer and nothing to set up.
 
 Windows may warn that the file is from an unknown publisher (it isn't code-signed). Click **More info → Run anyway**.
 
-> **Early access:** while Pane's Google sign-in is in testing, only Gmail addresses the maintainer has
-> added can sign in. Everyone else sees "Access blocked". Open an issue to ask for access, or click
-> **Try with sample mail** to look around without an account.
+Want to look around first? Click **Try with sample mail**.
 
 ## Features
 
