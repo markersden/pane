@@ -242,6 +242,12 @@
   <label class="toggle"><input type="checkbox" id="optNotify"><span>New-mail notifications</span></label>
   <label class="toggle"><input type="checkbox" id="optTray"><span>Keep running in the tray when closed</span></label>
   <label class="toggle"><input type="checkbox" id="optStartup"><span>Start with Windows</span></label>
+  <div class="section-label">Updates</div>
+  <div class="upd-mode" role="radiogroup" aria-label="When an update is ready">
+    <span class="small muted">When an update is ready</span>
+    <div class="seg"><button data-umode="ask" role="radio">Ask me first</button><button data-umode="auto" role="radio">Update by itself</button></div>
+  </div>
+  <div class="upd-row"><div class="upd-text"><b id="updVersion">Pane</b><span class="muted small" id="updStatus"></span></div><button class="btn" id="updCheck">Check now</button></div>
   <button class="btn ghost" id="exitDemoBtn" hidden>Leave sample mail</button>
 </div>
 
@@ -262,6 +268,13 @@
       <button type="button" class="btn ghost" id="discardBtn">Discard</button>
     </div>
   </form>
+</div>
+
+<div id="updBar" class="upd-bar glass" role="status" hidden>
+  <span class="upd-dot"></span>
+  <span class="upd-msg"><b id="updBarTitle">Update ready</b><span class="muted small" id="updBarText"></span></span>
+  <button class="btn primary" id="updRestart">Restart now</button>
+  <button class="icon-btn sm" id="updLater" aria-label="Later" title="Later"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
 </div>
 
 <div id="toast" class="toast" role="status" aria-live="polite" hidden><span id="toastText"></span><button class="toast-btn" id="toastAction" hidden>Undo</button></div>

@@ -41,7 +41,7 @@ in a calm grey glass window that sits on your desktop like a real app.
 </tr>
 <tr>
 <td><img src="docs/shots/rename-account.png" alt="Rename an account"><br><b>Name your accounts</b>: call them Work, Personal or School and give each its own icon.</td>
-<td><img src="docs/shots/icon-sidebar.png" alt="Icon-only sidebar"><br><b>Icon-only sidebar</b>: press Ctrl+B for more room. Unread counts stay as little badges.</td>
+<td><img src="docs/shots/icon-sidebar.png" alt="Icon-only sidebar"><br><b>Icon-only sidebar</b>: press Ctrl+B for more room. Unread mail shows as a small white dot.</td>
 </tr>
 <tr>
 <td><img src="docs/shots/right-click.png" alt="Right-click menu"><br><b>Right-click anything</b>: reply, archive, star, snooze or delete straight from the list.</td>
@@ -56,8 +56,8 @@ in a calm grey glass window that sits on your desktop like a real app.
 ## Features
 
 **Your inbox**
-- Several Gmail accounts in one **All inboxes** view, or one at a time (Ctrl+1, Ctrl+2…)
-- Give accounts your own names and icons (Work, Personal, School…)
+- Several Gmail accounts in one **All inboxes** view, or one at a time (Ctrl+1, Ctrl+2â€¦)
+- Give accounts your own names and icons (Work, Personal, Schoolâ€¦)
 - Primary, Updates and Promotions tabs, emails grouped by day, sender logos
 - One-time codes get a **copy** button right in the list
 - **Quick filters** (Shift+F): Unread, Starred, Has files, Important, This week
@@ -75,7 +75,8 @@ in a calm grey glass window that sits on your desktop like a real app.
 - 12 backgrounds: Graphite, Slate, Mocha, Midnight, Forest, Ocean, Plum, Ember, Rose, Aurora, Sand and Black
 - Resizable panels, an icon-only sidebar, and adjustable email text size
 - A rounded glass window with its own controls; works on small laptop screens too
-- Lives in the system tray with a sharp unread badge on the taskbar, and can start with Windows
+- Lives in the system tray with a white unread dot on the taskbar, and can start with Windows
+- **Updates itself** from GitHub: choose *Ask me first* or *Update by itself* in Settings
 
 **Private by default**
 - Images that track when you open an email stay blocked until you allow them
@@ -87,14 +88,14 @@ in a calm grey glass window that sits on your desktop like a real app.
 1. Download **Pane-Setup.exe** from the [latest release](../../releases/latest) and run it. You choose where
    to install it; it adds Pane to the Start menu and desktop. (Prefer no install? Use **Pane-Portable.exe**.)
 2. Windows may say *"Windows protected your PC"* because Pane isn't code-signed yet. Click
-   **More info → Run anyway**.
+   **More info â†’ Run anyway**.
 3. Click **Continue with Google** and pick your Gmail account.
 4. Google shows *"Google hasn't verified this app"* while Pane waits for verification. Click
-   **Advanced → Go to Pane**, then **Continue**.
+   **Advanced â†’ Go to Pane**, then **Continue**.
 
 Just want to look around? Click **Try with sample mail** on the first screen. No account needed.
 
-Uninstall any time from **Settings → Apps**.
+Uninstall any time from **Settings â†’ Apps**.
 
 ## Keyboard shortcuts
 
@@ -107,8 +108,8 @@ Uninstall any time from **Settings → Apps**.
 | / | Search mail | | # or Delete | Delete |
 | Z | Focus mode | | I | Move back to Inbox |
 | Ctrl+B | Icon-only sidebar | | Esc | Close the email |
-| Ctrl + / − / 0 | Email text size | | Ctrl+Enter | Send |
-| Ctrl+1, 2… | All inboxes / one account | | ? | Every shortcut |
+| Ctrl + / âˆ’ / 0 | Email text size | | Ctrl+Enter | Send |
+| Ctrl+1, 2â€¦ | All inboxes / one account | | ? | Every shortcut |
 
 ## Privacy
 

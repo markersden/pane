@@ -264,9 +264,9 @@ app.whenReady().then(async () => {
     check('Settings stays visible in the full sidebar', await js("(() => { const s = document.querySelector('.sidebar').getBoundingClientRect(), b = document.querySelector('#settingsBtn').getBoundingClientRect(); return b.bottom <= s.bottom + 1; })()"),
       await js("[document.querySelector('.sidebar').getBoundingClientRect().bottom, document.querySelector('#settingsBtn').getBoundingClientRect().bottom]"));
     // Taskbar badge: save each size so it can be inspected for sharpness.
-    for (const [t, s] of [['4', 1.25], ['27', 1.25], ['99+', 1.25], ['4', 1.5], ['27', 2]]) {
-      const data = await js(`drawBadge(${JSON.stringify(t)}, ${s})`);
-      fs.writeFileSync(path.join(out, `badge-${t.replace('+', 'p')}-${s}.png`), Buffer.from(data.split(',')[1], 'base64'));
+    for (const s of [1, 1.25, 1.5, 2]) {
+      const data = await js(`drawBadge(${s})`);
+      fs.writeFileSync(path.join(out, `badge-dot-${s}.png`), Buffer.from(data.split(',')[1], 'base64'));
     }
     // Account nickname + icon
     await js("document.querySelector('#settings').hidden = true; openAccountEdit(S.accounts[1].id)"); await wait(300);
@@ -283,7 +283,20 @@ app.whenReady().then(async () => {
     check('Ctrl+B collapses the sidebar to icons', (await js("document.querySelector('.sidebar').offsetWidth")) <= 70, await js("document.querySelector('.sidebar').offsetWidth"));
     check('icon sidebar badges are round', await js("[...document.querySelectorAll('.sidebar .count')].every(c => { const r = c.getBoundingClientRect(); return r.width > 0 && Math.abs(r.width - r.height) < 1; })"),
       await js("[...document.querySelectorAll('.sidebar .count')].map(c => { const r = c.getBoundingClientRect(); return r.width + 'x' + r.height; })"));
-    check('icon sidebar badges show the short number once', await js("[...document.querySelectorAll('.sidebar .count')].every(c => parseFloat(getComputedStyle(c).fontSize) === 0 && getComputedStyle(c, '::after').content.replace(/\"/g, '') === c.dataset.short)"));
+    check('icon sidebar shows plain dots, no numbers', await js("[...document.querySelectorAll('.sidebar .count')].every(c => parseFloat(getComputedStyle(c).fontSize) === 0 && getComputedStyle(c, '::after').content === 'none' && c.getBoundingClientRect().width <= 9)"));
+    // Updates section in Settings: both modes, saved.
+    await js("openSettings()"); await wait(200);
+    await js("document.querySelector('[data-umode=auto]').click()"); await wait(300);
+    check('update mode can be set to Update by itself', (await js("document.querySelector('[data-umode=auto]').classList.contains('on')")) && (await js("S.settings.updateMode")) === 'auto');
+    await js("document.querySelector('[data-umode=ask]').click()"); await wait(300);
+    check('update mode back to Ask me first', await js("document.querySelector('[data-umode=ask]').classList.contains('on')"));
+    check('dev build says updates work in the installed app', /installed app/.test(await js("document.querySelector('#updStatus').textContent")), await js("document.querySelector('#updStatus').textContent"));
+    await js("renderUpdate({ status: 'ready', next: '9.9.9', version: '0.2.4', mode: 'ask' })"); await wait(200);
+    check('ask mode shows the Restart now bar', !(await js("document.querySelector('#updBar').hidden")) && /9\.9\.9/.test(await js("document.querySelector('#updBarTitle').textContent")));
+    await shot('13-update-bar');
+    await js("renderUpdate({ status: 'ready', next: '9.9.9', version: '0.2.4', mode: 'auto' })"); await wait(100);
+    check('auto mode installs quietly (no bar)', await js("document.querySelector('#updBar').hidden"));
+    await js("renderUpdate({ status: 'unsupported', version: '0.2.4', mode: 'ask' }); document.querySelector('#settings').hidden = true"); await wait(100);
     check('icon sidebar buttons line up', await js("(() => { const xs = [...document.querySelectorAll('.sidebar .folder, .sidebar .acct, #settingsBtn')].map(b => { const r = b.getBoundingClientRect(); return Math.round(r.left + r.width / 2); }); return Math.max(...xs) - Math.min(...xs) <= 1; })()"));
     check('Settings stays visible in the icon sidebar', await js("(() => { const s = document.querySelector('.sidebar').getBoundingClientRect(), b = document.querySelector('#settingsBtn').getBoundingClientRect(); return b.bottom <= s.bottom + 1; })()"));
     check('collapsed sidebar shows no names', await js("[...document.querySelectorAll('.sidebar .name, .zen-text, .settings-btn .label-text')].every(n => n.offsetParent === null)"));

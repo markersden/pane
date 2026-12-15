@@ -6,6 +6,7 @@ const auth = require('./auth');
 const gmail = require('./gmail');
 const demo = require('./demo');
 const { webFetch } = require('./web');
+const updater = require('./updater');
 
 let win = null;
 let tray = null;
@@ -187,8 +188,9 @@ function createWindow() {
 
   // Closing hides to the tray so new-mail notifications and snoozes keep working.
   win.on('close', (e) => {
-    if (!quitting && tray && store.getSettings().closeToTray) { e.preventDefault(); win.hide(); }
+    if (!quitting && tray && store.getSettings().closeToTray) { e.preventDefault(); win.hide(); updater.windowHidden(); }
   });
+  win.on('minimize', () => updater.windowHidden());
   win.on('closed', () => { win = null; });
 }
 
@@ -473,12 +475,23 @@ handle('badge:set', ({ count, overlays }) => {
   return true;
 });
 
+// ---------- updates ----------
+handle('update:state', () => updater.getState());
+handle('update:check', () => updater.check());
+handle('update:install', () => updater.install());
+handle('update:mode', (m) => { store.setSettings({ updateMode: m === 'auto' ? 'auto' : 'ask' }); updater.setMode(m); return updater.getState(); });
+
 app.on('before-quit', () => { quitting = true; });
 app.whenReady().then(() => {
   // No hidden default menu: its shortcuts (Ctrl+R reload, Ctrl+= page zoom…) would clash with Pane's own.
   Menu.setApplicationMenu(null);
   createWindow();
   if (store.listAccounts().length) startPolling();
+  updater.init((s) => { if (win && !win.isDestroyed()) win.webContents.send('update:state', s); }, {
+    mode: store.getSettings().updateMode,
+    isWindowVisible: () => !!win && !win.isDestroyed() && win.isVisible() && !win.isMinimized(),
+    beforeQuit: () => { quitting = true; if (tray) { tray.destroy(); tray = null; } }
+  });
   app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow(); });
 });
 app.on('window-all-closed', () => { if (!tray || !store.getSettings().closeToTray) app.quit(); });

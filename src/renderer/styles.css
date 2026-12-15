@@ -458,18 +458,13 @@ body.side-mini .acct .avatar.xs { width: 28px; height: 28px; }
 body.side-mini .acct-ic { width: 28px; height: 28px; }
 body.side-mini .sidebar .folder .name, body.side-mini .sidebar .section-label, body.side-mini .labels, body.side-mini .compose-btn .label-text,
 body.side-mini .acct .name, body.side-mini .zen-text, body.side-mini .settings-btn .label-text, body.side-mini .settings-btn .sync { display: none; }
-/* Unread counts: a round badge on the icon's top-right corner, ringed so it never blurs into the icon. */
-body.side-mini .sidebar .folder .count, body.side-mini .acct .count {
-  position: absolute; top: -3px; left: calc(50% + 5px); right: auto;
-  min-width: 18px; height: 18px; padding: 0 1px; box-sizing: border-box; border-radius: 9px; line-height: 18px !important;
-  font: 700 10px/17px "Segoe UI", sans-serif; font-variant-numeric: tabular-nums; letter-spacing: -.02em; text-align: center;
-  background: #f2f3f5; color: #141518; box-shadow: 0 0 0 2px rgba(24,25,30,.92);
+/* Unread: a plain white dot on the icon's top-right corner (no number), ringed so it stands out. */
+body.side-mini .sidebar .folder .count, body.side-mini .sidebar .acct .count {
+  position: absolute; top: 3px; left: calc(50% + 9px); right: auto;
+  width: 8px; height: 8px; min-width: 0; padding: 0; border-radius: 50%; font-size: 0 !important; line-height: 0 !important; overflow: hidden;
+  background: #fff; color: transparent; box-shadow: 0 0 0 2px rgba(24,25,30,.92);
 }
-body.side-mini .sidebar .folder .count, body.side-mini .sidebar .acct .count { font-size: 0 !important; }
-body.side-mini .sidebar .count::after { content: attr(data-short); font-size: 10px; letter-spacing: -.04em; }
-/* "99+" uses narrow type in a slightly bigger circle. */
-body.side-mini .sidebar .count[data-short="99+"] { min-width: 20px; height: 20px; line-height: 20px !important; border-radius: 10px; top: -4px; }
-body.side-mini .sidebar .count[data-short="99+"]::after { font: 700 8.5px "Bahnschrift SemiBold Condensed", "Bahnschrift", "Segoe UI", sans-serif; letter-spacing: -.02em; }
+body.side-mini .sidebar .count::after { content: none; }
 body.side-mini .acct .warn { position: absolute; top: -3px; left: calc(50% + 5px); width: 17px; height: 17px; font-size: 10px; box-shadow: 0 0 0 2px rgba(24,25,30,.92); }
 body.side-mini .compose-btn { width: 44px; height: 44px; padding: 0; gap: 0; border-radius: 50%; display: grid; place-items: center; margin: 6px 0; flex: none; }
 body.side-mini .compose-btn svg { width: 18px; height: 18px; }
@@ -502,6 +497,20 @@ body.side-mini .settings-btn { border-radius: 50%; }
 
 /* Account icons */
 .avatar.has-ic svg { width: 55%; height: 55%; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Updates */
+.upd-mode { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.seg { display: flex; padding: 3px; border-radius: 99px; background: rgba(0,0,0,.25); border: 1px solid rgba(255,255,255,.08); }
+.seg button { flex: 1; height: 30px; border: 0; border-radius: 99px; background: transparent; color: rgba(255,255,255,.75); font-size: 12.5px; white-space: nowrap; }
+.seg button.on { background: rgba(255,255,255,.9); color: #17181c; font-weight: 600; }
+.upd-row {display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 14px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.08); }
+.upd-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
+.upd-bar { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 70; display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; border-radius: 99px; box-shadow: 0 16px 40px rgba(0,0,0,.45); animation: updIn .25s ease-out; max-width: calc(100% - 40px); }
+@keyframes updIn { from { opacity: 0; transform: translate(-50%, 12px); } to { opacity: 1; transform: translate(-50%, 0); } }
+.upd-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #5ee08a; box-shadow: 0 0 0 4px rgba(94,224,138,.18); }
+.upd-msg { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
+.upd-msg b { font-size: 13.5px; }
+#updRestart { white-space: nowrap; }
 
 /* PDF viewer: pages float on a dark glass sheet, with a slim glass toolbar. */
 .pdf-wrap { position: fixed; inset: 0; z-index: 58; display: flex; flex-direction: column; background: rgba(14,15,18,.72); backdrop-filter: blur(22px) saturate(140%); border-radius: 18px; overflow: hidden; animation: pdfIn .18s ease-out; }

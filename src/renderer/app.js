@@ -190,33 +190,22 @@ let lastBadge = -1;
 function updateBadge() {
   const count = S.accounts.reduce((n, a) => n + unreadFor(a.id), 0);
   document.title = count ? `Pane (${count})` : 'Pane';
-  if (count === lastBadge) return;
-  lastBadge = count;
-  // Windows shows the overlay at 16px × the display scale. Drawing one big image and letting Windows
-  // shrink it makes the digits blurry, so draw a pixel-exact copy for every common scale.
-  const text = count > 99 ? '99+' : String(count);
-  const overlays = count ? [1, 1.25, 1.5, 1.75, 2, 2.5, 3].map((scale) => ({ scale, data: drawBadge(text, scale) })) : [];
+  // The taskbar shows a plain white dot when anything is unread (no number).
+  const has = count > 0 ? 1 : 0;
+  if (has === lastBadge) return;
+  lastBadge = has;
+  // Windows shows the overlay at 16px × the display scale: draw a pixel-exact dot for every common scale.
+  const overlays = has ? [1, 1.25, 1.5, 1.75, 2, 2.5, 3].map((scale) => ({ scale, data: drawBadge(scale) })) : [];
   window.glass.setBadge({ count, overlays }).catch(() => {});
 }
-function drawBadge(text, scale) {
+function drawBadge(scale) {
   const px = Math.round(16 * scale);
   const c = document.createElement('canvas'); c.width = c.height = px;
   const g = c.getContext('2d');
-  g.fillStyle = '#f4f4f6'; g.beginPath(); g.arc(px / 2, px / 2, px / 2, 0, Math.PI * 2); g.fill();
-  g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = Math.max(1, scale * 0.75); g.beginPath(); g.arc(px / 2, px / 2, px / 2 - g.lineWidth / 2, 0, Math.PI * 2); g.stroke();
-  g.fillStyle = '#0d0d0f'; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
-  // 1–2 digits: Segoe UI. "99+": Windows' narrow Bahnschrift so it fits the circle without squashing.
-  const narrow = text.length >= 3;
-  const size = Math.round(px * (narrow ? 0.6 : text.length === 2 ? 0.64 : 0.78));
-  g.font = narrow ? `700 ${size}px "Bahnschrift SemiBold Condensed", "Bahnschrift Condensed", Bahnschrift, "Segoe UI", sans-serif`
-    : `800 ${size}px "Segoe UI Variable Display", "Segoe UI", sans-serif`;
-  let m = g.measureText(text);
-  // Never wider than the circle's inner space.
-  const room = px * 0.82;
-  if (m.width > room) { const s2 = Math.floor(size * room / m.width); g.font = g.font.replace(/\d+px/, s2 + 'px'); m = g.measureText(text); }
-  // Centre on the digits' real height and snap to whole pixels so edges stay sharp.
-  const y = Math.round(px / 2 + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
-  g.fillText(text, Math.round(px / 2), y);
+  const ring = Math.max(1.5, 2 * scale), r = px * 0.34;
+  const cx = px - r - ring, cy = px - r - ring; // sits in the icon's corner
+  g.fillStyle = 'rgba(16,17,20,.9)'; g.beginPath(); g.arc(cx, cy, r + ring, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#ffffff'; g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill();
   return c.toDataURL('image/png');
 }
 
@@ -1273,6 +1262,55 @@ function runPalette(i) {
 }
 
 // ---------- accounts / settings ----------
+// ---------- updates ----------
+let UPD = { status: 'idle' }, updDismissed = '';
+function renderUpdate(s) {
+  UPD = s || UPD;
+  const u = UPD;
+  $('#updVersion').textContent = 'Pane ' + (u.version || '');
+  const msg = {
+    idle: 'Checks for updates shortly after Pane starts.',
+    checking: 'Checking for updates…',
+    current: 'You have the latest version.',
+    available: `Pane ${u.next} is out. Download it from GitHub.`,
+    downloading: `Downloading Pane ${u.next}… ${u.progress || 0}%`,
+    ready: u.mode === 'auto' ? `Pane ${u.next} is ready. It installs when Pane is in the tray or closed.` : `Pane ${u.next} is ready to install.`,
+    installing: 'Installing…',
+    error: u.error || "Couldn't check for updates.",
+    unsupported: 'Updates work in the installed app.'
+  }[u.status] || '';
+  $('#updStatus').textContent = msg;
+  const btn = $('#updCheck');
+  btn.textContent = u.status === 'ready' ? 'Restart now' : u.status === 'available' ? 'Download' : 'Check now';
+  btn.disabled = ['checking', 'downloading', 'installing', 'unsupported'].includes(u.status);
+  $$('[data-umode]').forEach((b) => { const on = b.dataset.umode === (u.mode || 'ask'); b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
+  // The bar: "ask" mode asks; "auto" mode only tells you about the portable download.
+  const showReady = u.status === 'ready' && u.mode !== 'auto';
+  const showPortable = u.status === 'available' && u.portable;
+  const key = u.status + ':' + u.next;
+  $('#updBar').hidden = !(showReady || showPortable) || updDismissed === key;
+  $('#updBarTitle').textContent = showPortable ? `Pane ${u.next} is out` : `Pane ${u.next} is ready`;
+  $('#updBarText').textContent = showPortable ? 'Download the new version from GitHub.' : 'Restart to update. Your mail and settings stay.';
+  $('#updRestart').textContent = showPortable ? 'Download' : 'Restart now';
+}
+function updateAction() {
+  if (UPD.status === 'ready') { $('#updRestart').disabled = true; call('installUpdate'); }
+  else if (UPD.status === 'available') call('openExternal', UPD.releases);
+  else call('checkUpdate');
+}
+function bindUpdates() {
+  window.glass.onUpdate(renderUpdate);
+  call('updateState').then(renderUpdate).catch(() => {});
+  $('#updCheck').addEventListener('click', updateAction);
+  $('#updRestart').addEventListener('click', updateAction);
+  $('#updLater').addEventListener('click', () => { updDismissed = UPD.status + ':' + UPD.next; $('#updBar').hidden = true; toast('Pane will ask again next time it starts.'); });
+  $$('[data-umode]').forEach((b) => b.addEventListener('click', async () => {
+    const s = await call('setUpdateMode', b.dataset.umode);
+    S.settings.updateMode = b.dataset.umode;
+    renderUpdate(s);
+  }));
+}
+
 function openSettings() {
   const s = $('#settings');
   s.hidden = false;
@@ -1871,6 +1909,7 @@ function bind() {
   bindPdf();
   $('#optTray').addEventListener('change', (e) => saveSettings({ closeToTray: e.target.checked }));
   $('#optStartup').addEventListener('change', (e) => saveSettings({ startWithWindows: e.target.checked }));
+  bindUpdates();
   $('#exitDemoBtn').addEventListener('click', async () => {
     await call('stopDemo');
     const st = await call('state');
