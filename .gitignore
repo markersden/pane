@@ -1,0 +1,4 @@
+node_modules/
+dist/
+# Your Google key. It is packed into the .exe you release, but kept out of the source repo.
+src/oauth-client.json
