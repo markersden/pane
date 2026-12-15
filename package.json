@@ -1,0 +1,32 @@
+{
+  "name": "pane-mail",
+  "productName": "Pane",
+  "version": "0.1.0",
+  "description": "A calm, dark glass Gmail client for Windows",
+  "main": "src/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "icon": "electron scripts/make-icon.js",
+    "dist": "electron-builder --win portable"
+  },
+  "build": {
+    "appId": "app.pane.mail",
+    "productName": "Pane",
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": "portable",
+      "icon": "src/assets/icon.ico"
+    },
+    "portable": {
+      "artifactName": "Pane.exe"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  }
+}

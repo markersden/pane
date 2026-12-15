@@ -1,0 +1,233 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data: https:; frame-src 'self' about:; connect-src 'none'">
+<title>Pane</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<!-- Resize edges live in the transparent margin around the rounded frame. -->
+<div class="grip" data-edge="n"></div><div class="grip" data-edge="s"></div><div class="grip" data-edge="e"></div><div class="grip" data-edge="w"></div>
+<div class="grip" data-edge="ne"></div><div class="grip" data-edge="nw"></div><div class="grip" data-edge="se"></div><div class="grip" data-edge="sw"></div>
+<div id="frame">
+<div id="wall" aria-hidden="true"><div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div></div>
+
+<header class="titlebar">
+  <span class="brand"><svg class="brand-logo" viewBox="0 0 256 256" aria-hidden="true"><defs><linearGradient id="lg-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5d616b"/><stop offset="1" stop-color="#17181b"/></linearGradient></defs><rect x="8" y="8" width="240" height="240" rx="58" fill="url(#lg-bg)" stroke="rgba(255,255,255,.3)" stroke-width="4"/><rect x="80" y="50" width="124" height="98" rx="24" fill="rgba(255,255,255,.25)" stroke="rgba(255,255,255,.5)" stroke-width="4"/><rect x="50" y="94" width="140" height="108" rx="26" fill="#f2f3f5"/><path d="M72 122 L120 154 L168 122" fill="none" stroke="#25272c" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/></svg>Pane</span>
+  <span id="demoBadge" class="demo-badge" hidden>Sample mail</span>
+  <button class="palette-hint" id="paletteHint" title="Command palette (Ctrl+K)">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+    <span>Search or jump to…</span><kbd>Ctrl K</kbd>
+  </button>
+  <button class="help-btn" id="helpBtn" title="Shortcuts and tour (?)" aria-label="Help">?</button>
+  <div class="winctl">
+    <button id="wMin" aria-label="Minimize" title="Minimize"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button>
+    <button id="wMax" aria-label="Maximize" title="Maximize"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="3.5"/></svg></button>
+    <button id="wClose" class="close" aria-label="Close" title="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
+  </div>
+</header>
+
+<!-- Sign in -->
+<main id="setup" class="setup" hidden>
+  <div class="glass setup-card">
+    <h1 id="setupTitle">Welcome to Pane</h1>
+    <p class="muted" id="setupSub">Sign in to your Gmail to get started.</p>
+    <div id="googleBlock" class="setup-block">
+      <button type="button" class="btn primary big" id="googleBtn">Continue with Google</button>
+      <p class="muted small">Your browser opens Google's sign-in page. If Google says the app isn't verified yet, click <b>Continue</b> (or <b>Advanced</b>, then <b>Go to Pane</b>).</p>
+    </div>
+    <p id="noKeyNote" class="muted" hidden>This copy of Pane was built without a Google key. Add your own below to sign in.</p>
+    <p id="setupError" class="error" hidden></p>
+    <details class="advanced" id="advanced">
+      <summary>Advanced: use your own Google key</summary>
+      <form id="setupForm" class="setup-form">
+        <p class="muted small">For people who made their own OAuth client (Desktop app) in Google Cloud Console.</p>
+        <label>Client ID<input id="clientId" autocomplete="off" spellcheck="false" placeholder="…apps.googleusercontent.com"></label>
+        <label>Client secret<input id="clientSecret" type="password" autocomplete="off" spellcheck="false" placeholder="GOCSPX-…"></label>
+        <button type="submit" class="btn" id="signInBtn">Sign in with my key</button>
+      </form>
+    </details>
+    <div class="setup-foot">
+      <button type="button" class="link-btn" id="demoBtn">Just looking? Try with sample mail</button>
+      <button type="button" class="link-btn" id="setupCancel" hidden>Back to my mail</button>
+      <span class="muted small">Sign-ins are stored encrypted on this PC.</span>
+    </div>
+  </div>
+</main>
+
+<!-- Main app -->
+<main id="app" class="app" hidden>
+  <nav class="glass sidebar">
+    <div class="accounts" id="accounts"></div>
+    <button class="btn primary compose-btn" id="composeBtn" title="New message (C)">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg><span class="label-text">New message</span>
+    </button>
+    <div id="folders" class="folders"></div>
+    <div class="section-label" id="labelsHeading" hidden>Labels</div>
+    <div id="labels" class="folders labels"></div>
+    <div class="spacer"></div>
+    <button class="zen-cta" id="zenBtn" title="Focus mode: go through your inbox one email at a time (Z)">
+      <span class="zen-orb" aria-hidden="true"></span>
+      <span class="zen-text"><b>Focus mode</b><span class="muted small" id="zenSub">One email at a time</span></span>
+    </button>
+    <button class="settings-btn" id="settingsBtn" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg>
+      <span class="label-text">Settings</span><span class="muted small sync" id="syncState"></span>
+    </button>
+  </nav>
+  <div class="split" data-split="side" title="Drag to resize · double-click to reset" role="separator" aria-orientation="vertical"></div>
+
+  <section class="glass list-panel">
+    <div class="list-head">
+      <div class="list-title-row">
+        <h1 id="listTitle">Inbox</h1>
+        <div class="list-meta">
+          <button class="btn ghost sm-btn" id="moveAllBtn" hidden>Move all to Inbox</button>
+          <span class="muted" id="unreadNote"></span>
+          <button class="icon-btn sm" id="refreshBtn" aria-label="Refresh" title="Refresh"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 10-2.3 5.7M20 4v7h-7"/></svg></button>
+        </div>
+      </div>
+      <label class="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input id="search" placeholder="Search mail" spellcheck="false" aria-label="Search mail">
+        <kbd>/</kbd>
+      </label>
+      <div class="tabs" id="tabs" role="tablist">
+        <button role="tab" data-cat="primary" class="on">Primary</button>
+        <button role="tab" data-cat="updates">Updates</button>
+        <button role="tab" data-cat="promotions">Promotions</button>
+      </div>
+    </div>
+    <div id="listError" class="list-error" hidden></div>
+    <div id="list" class="list" tabindex="-1"></div>
+  </section>
+  <div class="split" data-split="list" title="Drag to resize · double-click to reset" role="separator" aria-orientation="vertical"></div>
+
+  <article class="glass reader" id="reader">
+    <div class="zen-bar" id="zenBar" hidden>
+      <span class="zen-orb sm" aria-hidden="true"></span>
+      <b>Focus mode</b>
+      <span class="muted" id="zenProgress"></span>
+      <span class="spacer"></span>
+      <span class="muted small">E archive · B snooze · R reply · J keep · # delete</span>
+      <button class="btn ghost" id="zenExit">Exit (Esc)</button>
+    </div>
+    <div class="empty" id="readerEmpty">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13l3-8h12l3 8v6H3zM3 13h5l1 2h6l1-2h5"/></svg>
+      <p>Select an email to read</p>
+      <p class="muted small">Right-click an email for options · press <kbd>?</kbd> for shortcuts</p>
+    </div>
+    <div id="thread" class="thread" hidden></div>
+    <div class="dock" id="dock" hidden>
+      <button class="btn primary" id="replyBtn" title="Reply (R)">Reply</button>
+      <button class="icon-btn" id="replyAllBtn" aria-label="Reply all" title="Reply all (A)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8l-5 5 5 5M12 8l-5 5 5 5M7 13h9a5 5 0 015 5v1"/></svg></button>
+      <button class="icon-btn" id="forwardBtn" aria-label="Forward" title="Forward (F)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 8l5 5-5 5M20 13H9a5 5 0 00-5 5v1"/></svg></button>
+      <span class="dock-sep"></span>
+      <button class="icon-btn" id="snoozeBtn" aria-label="Snooze" title="Snooze (B)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M5 3L2 6M19 3l3 3"/></svg></button>
+      <button class="icon-btn" id="starBtn" aria-label="Star" title="Star (S)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.8 5.8 6.2.9-4.5 4.4 1 6.2L12 17.4 6.5 20.3l1-6.2L3 9.7l6.2-.9z"/></svg></button>
+      <button class="icon-btn" id="unreadBtn" aria-label="Mark unread" title="Mark unread (U)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg></button>
+      <button class="icon-btn" id="inboxBtn" aria-label="Move to Inbox" title="Move to Inbox (I)" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13l3-8h12l3 8v6H3zM3 13h5l1 2h6l1-2h5M12 3v7M9 7l3 3 3-3"/></svg></button>
+      <button class="icon-btn" id="archiveBtn" aria-label="Archive" title="Archive (E)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10h14V9M10 13h4"/></svg></button>
+      <button class="icon-btn" id="trashBtn" aria-label="Delete" title="Delete (#)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button>
+    </div>
+  </article>
+</main>
+
+<!-- Snooze menu -->
+<div id="snoozeMenu" class="glass popover snooze-menu" role="dialog" aria-label="Snooze until" hidden>
+  <div class="section-label">Snooze until</div>
+  <div id="snoozeOptions" class="snooze-options"></div>
+  <form id="snoozeCustom" class="snooze-custom">
+    <input type="datetime-local" id="snoozeAt" aria-label="Pick date and time">
+    <button class="btn" type="submit">Set</button>
+  </form>
+</div>
+
+<!-- Command palette -->
+<div id="paletteWrap" class="modal-wrap palette-wrap" hidden>
+  <div class="glass palette" role="dialog" aria-label="Command palette">
+    <label class="palette-input">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <input id="paletteInput" placeholder="Type a command, folder, account or search…" spellcheck="false" aria-label="Command">
+      <kbd>Esc</kbd>
+    </label>
+    <div id="paletteList" class="palette-list" role="listbox"></div>
+    <div class="palette-foot"><span><kbd>↑</kbd><kbd>↓</kbd> choose</span><span><kbd>Enter</kbd> run</span><span><kbd>Esc</kbd> close</span><span class="spacer"></span><span>Type anything to search your mail</span></div>
+  </div>
+</div>
+
+<!-- Right-click menu for emails -->
+<div id="ctxMenu" class="glass ctx-menu" role="menu" hidden></div>
+
+<!-- First-run tour -->
+<div id="tour" class="tour" hidden>
+  <div class="tour-spot" id="tourSpot"></div>
+  <div class="glass tour-card" id="tourCard" role="dialog" aria-live="polite">
+    <div class="tour-step muted small" id="tourStep"></div>
+    <h3 id="tourTitle"></h3>
+    <p id="tourText"></p>
+    <div class="tour-foot">
+      <button class="link-btn" id="tourSkip">Skip tour</button>
+      <span class="spacer"></span>
+      <button class="btn ghost" id="tourBack">Back</button>
+      <button class="btn primary" id="tourNext">Next</button>
+    </div>
+  </div>
+</div>
+
+<!-- Shortcuts sheet -->
+<div id="helpWrap" class="modal-wrap" hidden>
+  <div class="glass help-sheet" role="dialog" aria-label="Keyboard shortcuts">
+    <div class="compose-head"><span>Getting around Pane</span><button type="button" class="icon-btn sm" id="helpClose" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="help-grid" id="helpGrid"></div>
+    <div class="help-foot"><span class="muted small">Tip: right-click any email, or hover it, for quick actions. Drag the gaps between panels to resize them.</span><button class="btn" id="helpTour">Show the tour again</button></div>
+  </div>
+</div>
+
+<!-- Settings -->
+<div id="settings" class="glass popover settings-pop" role="dialog" aria-label="Settings" hidden>
+  <div class="section-label">Accounts</div>
+  <div id="accountsManage" class="accounts-manage"></div>
+  <button class="btn" id="addAccountBtn">+ Add another Gmail account</button>
+  <div class="section-label">Background</div>
+  <div class="chips" id="wallChips">
+    <button data-w="Graphite">Graphite</button><button data-w="Slate">Slate</button><button data-w="Mocha">Mocha</button><button data-w="Midnight">Midnight</button>
+  </div>
+  <div class="section-label">Reading</div>
+  <label class="toggle"><input type="checkbox" id="optDarken"><span>Darken HTML emails</span></label>
+  <label class="toggle"><input type="checkbox" id="optImages"><span>Always load remote images</span></label>
+  <label class="toggle"><input type="checkbox" id="optLogos"><span>Show company logos for senders</span></label>
+  <div class="section-label">Daily use</div>
+  <label class="toggle"><input type="checkbox" id="optNotify"><span>New-mail notifications</span></label>
+  <label class="toggle"><input type="checkbox" id="optTray"><span>Keep running in the tray when closed</span></label>
+  <label class="toggle"><input type="checkbox" id="optStartup"><span>Start with Windows</span></label>
+  <button class="btn ghost" id="exitDemoBtn" hidden>Leave sample mail</button>
+</div>
+
+<!-- Compose -->
+<div id="composeWrap" class="modal-wrap" hidden>
+  <form id="compose" class="glass compose" aria-label="New message">
+    <div class="compose-head"><span id="composeTitle">New message</span><button type="button" class="icon-btn sm" id="composeClose" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <label class="field" id="fromRow"><span>From</span><select id="cFrom"></select></label>
+    <label class="field"><span>To</span><input id="cTo" autocomplete="off" spellcheck="false"><button type="button" class="link-btn" id="ccToggle">Cc</button></label>
+    <label class="field" id="ccRow" hidden><span>Cc</span><input id="cCc" autocomplete="off" spellcheck="false"></label>
+    <label class="field"><span>Subject</span><input id="cSubject" autocomplete="off"></label>
+    <textarea id="cBody" aria-label="Message"></textarea>
+    <p id="composeError" class="error" hidden></p>
+    <div class="compose-foot">
+      <button type="submit" class="btn primary" id="sendBtn">Send</button>
+      <span class="muted small">Ctrl + Enter · you can undo for a few seconds</span>
+      <span class="spacer"></span>
+      <button type="button" class="btn ghost" id="discardBtn">Discard</button>
+    </div>
+  </form>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden><span id="toastText"></span><button class="toast-btn" id="toastAction" hidden>Undo</button></div>
+<canvas id="badgeCanvas" width="32" height="32" hidden></canvas>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

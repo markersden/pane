@@ -1,0 +1,246 @@
+// Gmail REST API client (https://developers.google.com/gmail/api/reference/rest). Every call names an account.
+const auth = require('./auth');
+
+const ROOT = 'https://gmail.googleapis.com';
+const BASE = ROOT + '/gmail/v1/users/me';
+
+async function request(acc, url, opts = {}, retried = false) {
+  const token = await auth.getAccessToken(acc);
+  const headers = { Authorization: 'Bearer ' + token, ...(opts.headers || {}) };
+  if (opts.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
+  const res = await fetch(url, { ...opts, headers });
+  if (res.status === 401 && !retried) { auth.invalidate(acc); return request(acc, url, opts, true); }
+  if (!res.ok) {
+    let msg = `Gmail error ${res.status}`;
+    try { const j = await res.json(); if (j.error && j.error.message) msg = j.error.message; } catch {}
+    throw new Error(msg);
+  }
+  return res;
+}
+async function api(acc, path, opts) {
+  const res = await request(acc, BASE + path, opts);
+  if (res.status === 204) return null;
+  const text = await res.text();
+  return text ? JSON.parse(text) : null;
+}
+
+const qs = (o) => {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(o)) {
+    if (v === undefined || v === null || v === '') continue;
+    if (Array.isArray(v)) v.forEach((x) => p.append(k, x)); else p.append(k, v);
+  }
+  const s = p.toString();
+  return s ? '?' + s : '';
+};
+
+// Up to 50 GETs in one HTTP round trip (Gmail batch endpoint). Falls back to parallel requests on failure.
+async function batchGet(acc, paths) {
+  if (!paths.length) return [];
+  try {
+    const boundary = 'glassmail' + Date.now().toString(36);
+    const body = paths.map((p, i) =>
+      `--${boundary}\r\nContent-Type: application/http\r\nContent-ID: <i${i}>\r\n\r\nGET /gmail/v1/users/me${p}\r\n\r\n`).join('') + `--${boundary}--`;
+    const res = await request(acc, ROOT + '/batch/gmail/v1', {
+      method: 'POST', body, headers: { 'Content-Type': `multipart/mixed; boundary=${boundary}` }
+    });
+    const ct = res.headers.get('content-type') || '';
+    const rb = (/boundary=("?)([^";]+)\1/.exec(ct) || [])[2];
+    const text = await res.text();
+    if (!rb) throw new Error('bad batch');
+    const out = new Array(paths.length).fill(null);
+    for (const part of text.split('--' + rb)) {
+      const idm = /Content-ID:\s*<response-i(\d+)>/i.exec(part);
+      if (!idm) continue;
+      const status = /HTTP\/1\.1 (\d+)/.exec(part);
+      if (!status || status[1] !== '200') continue;
+      const s = part.indexOf('{'), e = part.lastIndexOf('}');
+      if (s >= 0 && e > s) { try { out[+idm[1]] = JSON.parse(part.slice(s, e + 1)); } catch {} }
+    }
+    if (out.every((x) => x === null)) throw new Error('empty batch');
+    return out;
+  } catch (e) {
+    if (e.code === 'AUTH_REQUIRED') throw e;
+    return Promise.all(paths.map((p) => api(acc, p).catch(() => null)));
+  }
+}
+
+const decodeB64 = (data) => Buffer.from(data || '', 'base64url').toString('utf8');
+const header = (headers, name) => {
+  const h = (headers || []).find((x) => x.name.toLowerCase() === name.toLowerCase());
+  return h ? h.value : '';
+};
+const decodeEntities = (s) => String(s || '')
+  .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n))
+  .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+
+function parseAddress(v) {
+  const m = /^\s*"?([^"<]*?)"?\s*<([^>]+)>\s*$/.exec(v || '');
+  if (m) return { name: m[1].trim() || m[2], email: m[2].trim() };
+  return { name: (v || '').trim(), email: (v || '').trim() };
+}
+
+// ---------- profile, labels, counts ----------
+const profile = (acc) => api(acc, '/profile');
+
+async function labels(acc) {
+  const [{ labels: all = [] }, ...sys] = await Promise.all([
+    api(acc, '/labels'),
+    ...['INBOX', 'DRAFT', 'SPAM'].map((id) => api(acc, '/labels/' + id).catch(() => null))
+  ]);
+  const user = all
+    .filter((l) => l.type === 'user' && l.labelListVisibility !== 'labelHide')
+    .map((l) => ({ id: l.id, name: l.name }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return {
+    user,
+    counts: {
+      INBOX: sys[0] ? sys[0].messagesUnread : 0,
+      DRAFT: sys[1] ? sys[1].messagesTotal : 0,
+      SPAM: sys[2] ? sys[2].messagesUnread : 0
+    }
+  };
+}
+
+// ---------- listing ----------
+function summarize(m) {
+  const h = m.payload ? m.payload.headers : [];
+  const from = parseAddress(header(h, 'From'));
+  const to = parseAddress(header(h, 'To'));
+  const labelIds = m.labelIds || [];
+  return {
+    id: m.id,
+    threadId: m.threadId,
+    from: from.name,
+    fromEmail: from.email,
+    to: to.name,
+    subject: header(h, 'Subject') || '(no subject)',
+    snippet: decodeEntities(m.snippet),
+    date: Number(m.internalDate),
+    unread: labelIds.includes('UNREAD'),
+    starred: labelIds.includes('STARRED'),
+    labelIds
+  };
+}
+
+const META = qs({ format: 'metadata', metadataHeaders: ['From', 'To', 'Subject'], fields: 'id,threadId,labelIds,snippet,internalDate,payload/headers' });
+
+async function list(acc, { label, q, pageToken, max = 30 }) {
+  const res = await api(acc, '/messages' + qs({ labelIds: label || undefined, q, pageToken, maxResults: max, fields: 'messages(id),nextPageToken' }));
+  const ids = (res.messages || []).map((m) => m.id);
+  const metas = await batchGet(acc, ids.map((id) => `/messages/${id}${META}`));
+  return { items: metas.filter(Boolean).map(summarize), nextPageToken: res.nextPageToken || null };
+}
+
+// Fetch summaries for specific thread ids (used by the Snoozed view).
+async function threadSummaries(acc, threadIds) {
+  const res = await batchGet(acc, threadIds.map((id) =>
+    `/threads/${id}` + qs({ format: 'metadata', metadataHeaders: ['From', 'To', 'Subject'] })));
+  return res.filter(Boolean).map((t) => summarize(t.messages[t.messages.length - 1]));
+}
+
+// ---------- reading a thread ----------
+function walk(part, out) {
+  if (!part) return;
+  const mime = (part.mimeType || '').toLowerCase();
+  const filename = part.filename;
+  const cid = header(part.headers, 'Content-ID').replace(/[<>]/g, '');
+  if (part.body && part.body.attachmentId && (filename || cid)) {
+    out.attachments.push({
+      attachmentId: part.body.attachmentId,
+      filename: filename || 'inline',
+      mimeType: mime,
+      size: part.body.size || 0,
+      cid,
+      inline: !!cid && /^image\//.test(mime) && !/attachment/i.test(header(part.headers, 'Content-Disposition'))
+    });
+  } else if (mime === 'text/html' && part.body && part.body.data && !out.html) {
+    out.html = decodeB64(part.body.data);
+  } else if (mime === 'text/plain' && part.body && part.body.data && !out.text) {
+    out.text = decodeB64(part.body.data);
+  }
+  (part.parts || []).forEach((p) => walk(p, out));
+}
+
+async function inlineImages(acc, messageId, html, atts) {
+  const inline = atts.filter((a) => a.inline && a.cid && a.size < 3 * 1024 * 1024 && html.includes('cid:' + a.cid));
+  await Promise.all(inline.map(async (a) => {
+    try {
+      const { data } = await api(acc, `/messages/${messageId}/attachments/${a.attachmentId}`);
+      html = html.split('cid:' + a.cid).join(`data:${a.mimeType};base64,${Buffer.from(data, 'base64url').toString('base64')}`);
+    } catch {}
+  }));
+  return html;
+}
+
+// List-Unsubscribe: "<https://…>, <mailto:…>" plus List-Unsubscribe-Post for RFC 8058 one-click.
+function unsubscribeInfo(h) {
+  const raw = header(h, 'List-Unsubscribe');
+  if (!raw) return null;
+  const links = [...raw.matchAll(/<([^>]+)>/g)].map((m) => m[1].trim());
+  const http = links.find((l) => /^https:/i.test(l));
+  const mailto = links.find((l) => /^mailto:/i.test(l));
+  const oneClick = /List-Unsubscribe=One-Click/i.test(header(h, 'List-Unsubscribe-Post'));
+  if (!http && !mailto) return null;
+  return { http: http || null, mailto: mailto || null, oneClick: !!(http && oneClick) };
+}
+
+async function thread(acc, threadId) {
+  const t = await api(acc, `/threads/${threadId}` + qs({ format: 'full' }));
+  const messages = await Promise.all((t.messages || []).map(async (m) => {
+    const out = { html: '', text: '', attachments: [] };
+    walk(m.payload, out);
+    if (out.html) out.html = await inlineImages(acc, m.id, out.html, out.attachments);
+    const h = m.payload.headers;
+    return {
+      ...summarize(m),
+      toLine: header(h, 'To'),
+      ccLine: header(h, 'Cc'),
+      replyTo: header(h, 'Reply-To'),
+      messageIdHeader: header(h, 'Message-ID') || header(h, 'Message-Id'),
+      references: header(h, 'References'),
+      unsubscribe: unsubscribeInfo(h),
+      html: out.html,
+      text: out.text,
+      attachments: out.attachments.filter((a) => !a.inline)
+    };
+  }));
+  return { id: t.id, messages };
+}
+
+// ---------- actions ----------
+const modify = (acc, id, add = [], remove = []) =>
+  api(acc, `/messages/${id}/modify`, { method: 'POST', body: JSON.stringify({ addLabelIds: add, removeLabelIds: remove }) });
+const modifyThread = (acc, id, add = [], remove = []) =>
+  api(acc, `/threads/${id}/modify`, { method: 'POST', body: JSON.stringify({ addLabelIds: add, removeLabelIds: remove }) });
+const trashThread = (acc, id) => api(acc, `/threads/${id}/trash`, { method: 'POST' });
+const untrashThread = (acc, id) => api(acc, `/threads/${id}/untrash`, { method: 'POST' });
+
+async function attachment(acc, messageId, attachmentId) {
+  const { data } = await api(acc, `/messages/${messageId}/attachments/${attachmentId}`);
+  return Buffer.from(data, 'base64url');
+}
+
+// ---------- sending ----------
+const encodeHeader = (s) => (/^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${Buffer.from(s, 'utf8').toString('base64')}?=`);
+const clean = (s) => String(s || '').replace(/[\r\n]+/g, ' ').trim();
+
+async function send(acc, { to, cc, bcc, subject, body, threadId, inReplyTo, references }) {
+  if (!clean(to)) throw new Error('Add at least one recipient.');
+  const lines = [
+    `To: ${clean(to)}`,
+    cc && clean(cc) ? `Cc: ${clean(cc)}` : null,
+    bcc && clean(bcc) ? `Bcc: ${clean(bcc)}` : null,
+    `Subject: ${encodeHeader(clean(subject))}`,
+    inReplyTo ? `In-Reply-To: ${clean(inReplyTo)}` : null,
+    inReplyTo ? `References: ${clean([references, inReplyTo].filter(Boolean).join(' '))}` : null,
+    'MIME-Version: 1.0',
+    'Content-Type: text/plain; charset="UTF-8"',
+    'Content-Transfer-Encoding: base64'
+  ].filter(Boolean);
+  const bodyB64 = Buffer.from(String(body || ''), 'utf8').toString('base64').replace(/(.{76})/g, '$1\r\n');
+  const raw = Buffer.from(lines.join('\r\n') + '\r\n\r\n' + bodyB64, 'utf8').toString('base64url');
+  return api(acc, '/messages/send', { method: 'POST', body: JSON.stringify(threadId ? { raw, threadId } : { raw }) });
+}
+
+module.exports = { profile, labels, list, threadSummaries, thread, modify, modifyThread, trashThread, untrashThread, attachment, send };

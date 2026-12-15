@@ -1,0 +1,428 @@
+const { app, BrowserWindow, ipcMain, shell, dialog, Notification, Tray, Menu, nativeImage, screen } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const store = require('./store');
+const auth = require('./auth');
+const gmail = require('./gmail');
+const demo = require('./demo');
+
+let win = null;
+let tray = null;
+let quitting = false;
+let demoMode = false;
+const backend = () => (demoMode ? demo : gmail);
+const accountList = () => (demoMode ? demo.ACCOUNTS : store.listAccounts());
+
+// The app used to be called "Glass Mail": bring its accounts, settings and snoozes over once.
+(function migrateOldName() {
+  try {
+    const appData = app.getPath('appData');
+    const now = app.getPath('userData');
+    if (path.dirname(now) !== appData) return; // custom data folder (tests): leave alone
+    const old = path.join(appData, 'Glass Mail');
+    if (!fs.existsSync(old) || fs.existsSync(path.join(now, 'settings.json'))) return;
+    fs.mkdirSync(now, { recursive: true });
+    for (const f of ['settings.json', 'config.json', 'accounts.bin', 'tokens.bin', 'snoozes.bin', 'cache.bin']) {
+      if (fs.existsSync(path.join(old, f))) fs.copyFileSync(path.join(old, f), path.join(now, f));
+    }
+  } catch {}
+})();
+
+const APP_ICON = path.join(__dirname, 'assets', 'icon.png');
+
+
+// One window only: a second launch focuses the running app (it may be sitting in the tray).
+if (!app.requestSingleInstanceLock()) { app.quit(); }
+app.on('second-instance', () => showWindow());
+
+function showWindow() {
+  if (!win) return createWindow();
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
+
+// The window is frameless and transparent: Pane draws its own rounded glass frame, shadow, buttons and
+// resize edges (see #frame and .grip in the renderer).
+const MIN_W = 820, MIN_H = 560;
+const workArea = (b) => (b ? screen.getDisplayMatching(b) : screen.getPrimaryDisplay()).workArea;
+// Opens where it was last time if that still fits on a screen; otherwise centred, never bigger than the screen.
+function startBounds() {
+  const saved = store.getSettings().windowBounds;
+  if (saved && saved.width && saved.height) {
+    const wa = workArea(saved);
+    const width = Math.min(saved.width, wa.width), height = Math.min(saved.height, wa.height);
+    const x = Math.min(Math.max(saved.x, wa.x), wa.x + wa.width - width);
+    const y = Math.min(Math.max(saved.y, wa.y), wa.y + wa.height - height);
+    return { x, y, width, height };
+  }
+  const wa = workArea();
+  const width = Math.min(1340, Math.round(wa.width * 0.92)), height = Math.min(860, Math.round(wa.height * 0.92));
+  return { x: wa.x + Math.round((wa.width - width) / 2), y: wa.y + Math.round((wa.height - height) / 2), width, height };
+}
+// Transparent windows can't use Windows' own maximize reliably, so Pane fills the screen's work area itself.
+let maxed = false, restoreBounds = null;
+function sendWinState() { if (win) win.webContents.send('win:state', { maximized: maxed }); }
+function setMaxed(on) {
+  if (!win || on === maxed) return;
+  if (on) { restoreBounds = win.getBounds(); win.setBounds(workArea(restoreBounds)); }
+  else if (restoreBounds) win.setBounds(restoreBounds);
+  maxed = on;
+  sendWinState();
+}
+function createWindow() {
+  win = new BrowserWindow({
+    ...startBounds(),
+    minWidth: Math.min(MIN_W, workArea().width),
+    minHeight: Math.min(MIN_H, workArea().height),
+    show: false,
+    title: 'Pane',
+    icon: APP_ICON,
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    hasShadow: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      spellcheck: true
+    }
+  });
+
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  win.once('ready-to-show', () => { if (!process.argv.includes('--hidden')) win.show(); });
+
+  // Links inside emails (target=_blank) open in the default browser; nothing navigates the app window.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^(https?|mailto):/i.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
+
+  maxed = false;
+  // Windows' own maximize (Win+Up, snapping to the top) becomes Pane's version.
+  win.on('maximize', () => { win.unmaximize(); setMaxed(true); });
+  win.webContents.on('did-finish-load', sendWinState);
+  // Dragging a filled-screen window by its top bar turns it back into a normal rounded window.
+  win.on('will-move', () => { if (maxed) { maxed = false; sendWinState(); } });
+  // Remember size and place for next time.
+  let boundsTimer;
+  const saveBounds = () => {
+    clearTimeout(boundsTimer);
+    boundsTimer = setTimeout(() => { if (win && !maxed && !win.isMinimized()) store.setSettings({ windowBounds: win.getBounds() }); }, 600);
+  };
+  win.on('resize', saveBounds);
+  win.on('move', saveBounds);
+
+  // Right-click on text, inputs, links and images (including inside emails). Email rows and the reader
+  // have their own menu in the renderer, which suppresses this one.
+  win.webContents.on('context-menu', (_e, p) => {
+    const items = [];
+    if (p.isEditable) {
+      for (const s of (p.dictionarySuggestions || []).slice(0, 5)) items.push({ label: s, click: () => win.webContents.replaceMisspelling(s) });
+      if (p.misspelledWord) items.push({ label: 'Add to dictionary', click: () => win.webContents.session.addWordToSpellCheckerDictionary(p.misspelledWord) }, { type: 'separator' });
+      items.push({ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { type: 'separator' }, { role: 'selectAll' });
+    } else {
+      if (p.linkURL && /^(https?|mailto):/i.test(p.linkURL)) {
+        items.push({ label: 'Open link in browser', click: () => shell.openExternal(p.linkURL) },
+          { label: p.linkURL.startsWith('mailto:') ? 'Copy email address' : 'Copy link address', click: () => require('electron').clipboard.writeText(p.linkURL.replace(/^mailto:/i, '')) });
+      }
+      if (p.selectionText && p.selectionText.trim()) {
+        if (items.length) items.push({ type: 'separator' });
+        items.push({ role: 'copy' },
+          { label: `Search mail for “${p.selectionText.trim().slice(0, 28)}${p.selectionText.trim().length > 28 ? '…' : ''}”`, click: () => win.webContents.send('ctx:search', p.selectionText.trim().slice(0, 200)) });
+      }
+      if (p.mediaType === 'image' && p.hasImageContents) {
+        if (items.length) items.push({ type: 'separator' });
+        items.push({ label: 'Copy image', click: () => win.webContents.copyImageAt(p.x, p.y) });
+      }
+    }
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: win });
+  });
+
+  // Closing hides to the tray so new-mail notifications and snoozes keep working.
+  win.on('close', (e) => {
+    if (!quitting && tray && store.getSettings().closeToTray) { e.preventDefault(); win.hide(); }
+  });
+  win.on('closed', () => { win = null; });
+}
+
+// Wrap every IPC handler so the renderer gets {ok, data} or {ok:false, error, code, account}.
+function handle(channel, fn) {
+  ipcMain.handle(channel, async (_e, ...args) => {
+    try { return { ok: true, data: await fn(...args) }; }
+    catch (err) { return { ok: false, error: err.message || String(err), code: err.code || null, account: err.account || null }; }
+  });
+}
+
+// ---------- window buttons + resizing from Pane's own edges ----------
+handle('win:minimize', () => { if (win) win.minimize(); return true; });
+handle('win:toggleMax', () => { setMaxed(!maxed); return true; });
+handle('win:close', () => { if (win) win.close(); return true; });
+let resizeStart = null;
+handle('win:resizeStart', () => { resizeStart = win && !maxed ? win.getBounds() : null; return true; });
+ipcMain.on('win:resizeMove', (_e, { edge, dx, dy }) => {
+  if (!win || !resizeStart) return;
+  let { x, y, width, height } = resizeStart;
+  if (edge.includes('e')) width = Math.max(MIN_W, width + dx);
+  if (edge.includes('s')) height = Math.max(MIN_H, height + dy);
+  if (edge.includes('w')) { const w = Math.max(MIN_W, width - dx); x += width - w; width = w; }
+  if (edge.includes('n')) { const h = Math.max(MIN_H, height - dy); y += height - h; height = h; }
+  win.setBounds({ x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) });
+});
+
+// ---------- app & accounts ----------
+handle('app:state', () => ({
+  demo: demoMode,
+  hasBuiltInKey: auth.hasBuiltInClient(),
+  hasConfig: !!store.getConfig().clientId,
+  accounts: accountList(),
+  signedIn: demoMode || store.listAccounts().length > 0,
+  settings: store.getSettings()
+}));
+handle('config:get', () => ({ clientId: store.getConfig().clientId, hasSecret: !!store.getConfig().clientSecret }));
+handle('config:set', (cfg) => {
+  const old = store.getConfig();
+  store.setConfig({ clientId: cfg.clientId || old.clientId, clientSecret: cfg.clientSecret || old.clientSecret });
+  return true;
+});
+
+// Adds (or re-authorises) an account through Google's sign-in page.
+handle('accounts:add', async (preferOwn) => {
+  demoMode = false;
+  const tokens = await auth.signIn(!!preferOwn);
+  const tmp = store.newId();
+  store.upsertAccount({ id: tmp, email: '', tokens });
+  try {
+    const p = await gmail.profile(tmp);
+    const existing = store.listAccounts().find((a) => a.email.toLowerCase() === String(p.emailAddress).toLowerCase() && a.id !== tmp);
+    if (existing) {
+      store.updateTokens(existing.id, tokens);
+      store.removeAccount(tmp);
+    } else {
+      store.upsertAccount({ id: tmp, email: p.emailAddress, tokens: store.getAccount(tmp).tokens });
+    }
+  } catch (e) { store.removeAccount(tmp); throw e; }
+  startPolling();
+  return store.listAccounts();
+});
+handle('accounts:remove', async (id) => {
+  const acc = store.getAccount(id);
+  store.removeAccount(id);
+  if (acc) await auth.revoke(acc.tokens);
+  store.saveSnoozes(store.getSnoozes().filter((s) => s.account !== id));
+  const cache = store.getCache();
+  for (const k of Object.keys(cache)) if (k.startsWith(id + '|')) delete cache[k];
+  store.saveCache(cache);
+  if (!store.listAccounts().length) stopPolling();
+  return store.listAccounts();
+});
+handle('accounts:fill', async () => {
+  // Earlier versions stored one account without its email; look it up.
+  for (const a of store.listAccounts()) {
+    if (!a.email) {
+      try { const p = await gmail.profile(a.id); store.upsertAccount({ ...store.getAccount(a.id), email: p.emailAddress }); } catch {}
+    }
+  }
+  return store.listAccounts();
+});
+handle('demo:start', () => { demoMode = true; return accountList(); });
+handle('demo:stop', () => { demoMode = false; return true; });
+
+handle('settings:set', (patch) => {
+  const next = store.setSettings(patch);
+  if ('startWithWindows' in patch && app.isPackaged) {
+    app.setLoginItemSettings({ openAtLogin: !!next.startWithWindows, args: ['--hidden'] });
+  }
+  return next;
+});
+
+// ---------- mail ----------
+const cacheKey = (acc, label, q) => `${acc}|${label || ''}|${q || ''}`;
+let cacheMem = null;
+let cacheTimer = null;
+function cacheGet() { if (!cacheMem) cacheMem = demoMode ? {} : store.getCache(); return cacheMem; }
+function cachePut(key, items) {
+  if (demoMode) return;
+  const c = cacheGet();
+  c[key] = { at: Date.now(), items: items.slice(0, 40) };
+  clearTimeout(cacheTimer);
+  cacheTimer = setTimeout(() => store.saveCache(c), 1500);
+}
+
+// Lists one folder across one or more accounts and merges by date. pageToken is a JSON map of per-account tokens.
+handle('mail:list', async ({ accounts, label, q, pageToken }) => {
+  const tokens = pageToken ? JSON.parse(pageToken) : null;
+  const ids = tokens ? accounts.filter((a) => tokens[a]) : accounts;
+  const results = await Promise.all(ids.map(async (acc) => {
+    try {
+      const r = await backend().list(acc, { label, q, pageToken: tokens ? tokens[acc] : undefined });
+      r.items.forEach((m) => { m.account = acc; });
+      if (!tokens) cachePut(cacheKey(acc, label, q), r.items);
+      return { acc, r };
+    } catch (e) { return { acc, e }; }
+  }));
+  const failed = results.filter((x) => x.e);
+  if (failed.length === results.length && failed.length) throw failed[0].e;
+  const items = results.filter((x) => x.r).flatMap((x) => x.r.items).sort((a, b) => b.date - a.date);
+  const next = {};
+  results.forEach((x) => { if (x.r && x.r.nextPageToken) next[x.acc] = x.r.nextPageToken; });
+  return {
+    items,
+    nextPageToken: Object.keys(next).length ? JSON.stringify(next) : null,
+    errors: failed.map((x) => ({ account: x.acc, error: x.e.message, code: x.e.code || null }))
+  };
+});
+handle('mail:cached', ({ accounts, label, q }) => {
+  const c = cacheGet();
+  const items = accounts.flatMap((acc) => ((c[cacheKey(acc, label, q)] || {}).items || []).map((m) => ({ ...m, account: acc })));
+  return items.sort((a, b) => b.date - a.date);
+});
+handle('mail:labels', async (accounts) => {
+  const out = {};
+  await Promise.all(accounts.map(async (acc) => {
+    try { out[acc] = await backend().labels(acc); } catch (e) { out[acc] = { user: [], counts: {}, error: e.message, code: e.code || null }; }
+  }));
+  return out;
+});
+handle('mail:thread', (acc, id) => backend().thread(acc, id));
+handle('mail:modify', (acc, id, add, remove) => backend().modify(acc, id, add, remove));
+handle('mail:modifyThread', (acc, id, add, remove) => backend().modifyThread(acc, id, add, remove));
+handle('mail:trashThread', (acc, id) => backend().trashThread(acc, id));
+handle('mail:untrashThread', (acc, id) => backend().untrashThread(acc, id));
+handle('mail:send', (acc, msg) => backend().send(acc, msg));
+handle('mail:saveAttachment', async ({ account, messageId, attachmentId, filename }) => {
+  const safeName = String(filename || 'attachment').replace(/[\\/:*?"<>|]+/g, '_');
+  const { canceled, filePath } = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('downloads'), safeName) });
+  if (canceled || !filePath) return null;
+  const buf = await backend().attachment(account, messageId, attachmentId);
+  fs.writeFileSync(filePath, buf);
+  shell.showItemInFolder(filePath);
+  return filePath;
+});
+
+// One-click unsubscribe (RFC 8058): an empty-bodied POST to the sender's https link. Only after the user clicks.
+handle('mail:unsubscribe', async (url) => {
+  if (!/^https:\/\//i.test(url)) throw new Error('Not a secure unsubscribe link.');
+  if (demoMode) return true;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: 'List-Unsubscribe=One-Click',
+    redirect: 'follow'
+  });
+  if (!res.ok) throw new Error(`The sender's unsubscribe page answered ${res.status}. Try opening it instead.`);
+  return true;
+});
+handle('shell:openExternal', (url) => {
+  if (/^(https?|mailto):/i.test(url)) shell.openExternal(url);
+  return true;
+});
+
+// ---------- snooze ----------
+// Snoozing archives the conversation; when its time comes we put it back in the inbox as unread.
+handle('snooze:list', async (accounts) => {
+  const all = (demoMode ? demoSnoozes : store.getSnoozes()).filter((s) => accounts.includes(s.account));
+  return all.sort((a, b) => a.until - b.until);
+});
+handle('snooze:add', async (entry) => {
+  await backend().modifyThread(entry.account, entry.threadId, [], ['INBOX']);
+  if (!demoMode) {
+    const list = store.getSnoozes().filter((s) => !(s.account === entry.account && s.threadId === entry.threadId));
+    list.push(entry);
+    store.saveSnoozes(list);
+  } else demoSnoozes.push(entry);
+  return true;
+});
+handle('snooze:cancel', async ({ account, threadId }) => {
+  await backend().modifyThread(account, threadId, ['INBOX'], []);
+  store.saveSnoozes(store.getSnoozes().filter((s) => !(s.account === account && s.threadId === threadId)));
+  demoSnoozes = demoSnoozes.filter((s) => !(s.account === account && s.threadId === threadId));
+  return true;
+});
+let demoSnoozes = [];
+
+async function wakeSnoozes() {
+  const due = store.getSnoozes().filter((s) => s.until <= Date.now());
+  if (!due.length) return;
+  const keep = [];
+  for (const s of store.getSnoozes()) {
+    if (s.until > Date.now()) { keep.push(s); continue; }
+    try { await gmail.modifyThread(s.account, s.threadId, ['INBOX', 'UNREAD'], []); }
+    catch { keep.push(s); continue; }
+    notify('Back from snooze', `${s.from}: ${s.subject}`);
+  }
+  store.saveSnoozes(keep);
+  if (win) win.webContents.send('mail:new', due.length);
+}
+
+// ---------- new-mail polling + Windows notifications ----------
+let pollTimer = null;
+const seen = new Map(); // account -> Set(ids)
+
+function notify(title, body) {
+  if (!store.getSettings().notifications || !Notification.isSupported()) return;
+  if (win && win.isVisible() && win.isFocused()) return;
+  const n = new Notification({ title, body, silent: false });
+  n.on('click', showWindow);
+  n.show();
+}
+
+async function poll() {
+  if (demoMode) return;
+  wakeSnoozes().catch(() => {});
+  const accs = store.listAccounts();
+  let fresh = 0;
+  await Promise.all(accs.map(async (a) => {
+    try {
+      const { items } = await gmail.list(a.id, { label: 'INBOX', q: 'is:unread', max: 10 });
+      const known = seen.get(a.id);
+      const news = known ? items.filter((m) => !known.has(m.id)) : [];
+      seen.set(a.id, new Set([...(known || []), ...items.map((m) => m.id)]));
+      if (news.length) {
+        fresh += news.length;
+        const who = accs.length > 1 ? ` · ${a.email}` : '';
+        notify(news.length > 1 ? `${news.length} new emails${who}` : news[0].from + who,
+          news.length > 1 ? `${news[0].from}: ${news[0].subject}` : news[0].subject);
+      }
+    } catch {}
+  }));
+  if (fresh && win) win.webContents.send('mail:new', fresh);
+}
+function startPolling() {
+  stopPolling();
+  seen.clear();
+  poll();
+  pollTimer = setInterval(poll, 60_000);
+}
+function stopPolling() { if (pollTimer) clearInterval(pollTimer); pollTimer = null; }
+
+// ---------- tray + taskbar badge (images are drawn by the renderer) ----------
+handle('badge:set', ({ count, overlay }) => {
+  const img = nativeImage.createFromPath(APP_ICON).resize({ width: 32, height: 32, quality: 'best' });
+  if (!tray) {
+    tray = new Tray(img);
+    tray.on('click', showWindow);
+    tray.setContextMenu(Menu.buildFromTemplate([
+      { label: 'Open Pane', click: showWindow },
+      { type: 'separator' },
+      { label: 'Quit', click: () => { quitting = true; app.quit(); } }
+    ]));
+  } else tray.setImage(img);
+  tray.setToolTip(count ? `Pane · ${count} unread` : 'Pane');
+  if (win) win.setOverlayIcon(count && overlay ? nativeImage.createFromDataURL(overlay) : null, count ? `${count} unread` : '');
+  return true;
+});
+
+app.setAppUserModelId('app.pane.mail');
+app.on('before-quit', () => { quitting = true; });
+app.whenReady().then(() => {
+  // No hidden default menu: its shortcuts (Ctrl+R reload, Ctrl+= page zoom…) would clash with Pane's own.
+  Menu.setApplicationMenu(null);
+  createWindow();
+  if (store.listAccounts().length) startPolling();
+  app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow(); });
+});
+app.on('window-all-closed', () => { if (!tray || !store.getSettings().closeToTray) app.quit(); });
