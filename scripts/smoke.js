@@ -224,6 +224,9 @@ app.whenReady().then(async () => {
     check('Esc closes the email and hides the reading panel', await js("document.body.classList.contains('reader-closed') && !S.thread"));
 
     await js("document.querySelector('#settingsBtn').click()"); await wait(300);
+    await js("document.querySelector('#optAutoHide').scrollIntoView({block:'center'})"); await wait(200);
+    await shot('5b-switches');
+    check('settings use switches, not plain ticks', (await js("getComputedStyle(document.querySelector('#optLogos')).appearance")) === 'none' && (await js("document.querySelector('#optLogos').offsetWidth")) >= 40);
     check('12 themes to pick from', (await js("document.querySelectorAll('#wallChips button').length")) === 12);
     await js("document.querySelector('[data-w=Aurora]').click()"); await wait(500);
     check('Aurora theme applies', (await js("getComputedStyle(document.documentElement).getPropertyValue('--b1').trim()")) === '#1E4043');

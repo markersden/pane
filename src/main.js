@@ -32,7 +32,10 @@ const accountList = () => (demoMode ? demo.ACCOUNTS : store.listAccounts());
 const APP_ICON = path.join(__dirname, 'assets', 'icon.png');
 // Pane's own identity on Windows: the taskbar button, its icon and notifications belong to Pane,
 // not to Electron's default ID (which Windows shows with Electron's logo).
-if (process.platform === 'win32') app.setAppUserModelId('app.pane.mail');
+// Copies run from source (electron.exe, Electron's logo) get a separate ID, because Windows remembers
+// one taskbar icon per ID and would otherwise show the Electron logo for the installed Pane too.
+const APP_ID = app.isPackaged ? 'app.pane.desktop' : 'app.pane.dev';
+if (process.platform === 'win32') app.setAppUserModelId(APP_ID);
 
 
 // One window only: a second launch focuses the running app (it may be sitting in the tray).
@@ -428,7 +431,6 @@ handle('badge:set', ({ count, overlay }) => {
   return true;
 });
 
-app.setAppUserModelId('app.pane.mail');
 app.on('before-quit', () => { quitting = true; });
 app.whenReady().then(() => {
   // No hidden default menu: its shortcuts (Ctrl+R reload, Ctrl+= page zoom…) would clash with Pane's own.
