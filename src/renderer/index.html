@@ -109,6 +109,7 @@
       <p>Select an email to read</p>
       <p class="muted small">Right-click an email for options · press <kbd>?</kbd> for shortcuts</p>
     </div>
+    <button class="icon-btn sm reader-close" id="closeReader" title="Close (Esc)" aria-label="Close email" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     <div id="thread" class="thread" hidden></div>
     <div class="dock" id="dock" hidden>
       <button class="btn primary" id="replyBtn" title="Reply (R)">Reply</button>
@@ -183,12 +184,12 @@
   <button class="btn" id="addAccountBtn">+ Add another Gmail account</button>
   <div class="section-label">Background</div>
   <div class="chips" id="wallChips">
-    <button data-w="Graphite">Graphite</button><button data-w="Slate">Slate</button><button data-w="Mocha">Mocha</button><button data-w="Midnight">Midnight</button>
   </div>
   <div class="section-label">Reading</div>
   <label class="toggle"><input type="checkbox" id="optDarken"><span>Darken HTML emails</span></label>
   <label class="toggle"><input type="checkbox" id="optImages"><span>Always load remote images</span></label>
   <label class="toggle"><input type="checkbox" id="optLogos"><span>Show company logos for senders</span></label>
+  <label class="toggle"><input type="checkbox" id="optAutoHide"><span>Hide the reading panel until an email is open</span></label>
   <div class="section-label">Daily use</div>
   <label class="toggle"><input type="checkbox" id="optNotify"><span>New-mail notifications</span></label>
   <label class="toggle"><input type="checkbox" id="optTray"><span>Keep running in the tray when closed</span></label>

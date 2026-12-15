@@ -57,7 +57,11 @@ app.whenReady().then(async () => {
     check('top unread conversations prefetched', (await js('S.threads.size')) >= 3, await js('S.threads.size'));
     await shot('2-unified');
 
+    check('reading panel hidden until an email is open', (await js("document.body.classList.contains('reader-closed') && getComputedStyle(document.querySelector('.reader')).display === 'none'")));
+    check('list takes the full width meanwhile', (await js("document.querySelector('.list-panel').offsetWidth")) > 900, await js("document.querySelector('.list-panel').offsetWidth"));
+    await shot('2b-list-only');
     await clickRow('Trip plan'); await wait(800);
+    check('reading panel appears when an email opens', !(await js("document.body.classList.contains('reader-closed')")) && (await js("!document.querySelector('#closeReader').hidden")));
     check('opens Riya thread', (await h2()) === 'Trip plan for Goa — final itinerary', await h2());
     check('thread shows which account', (await js("document.querySelector('.thread-meta').textContent")).includes('sample@gmail.com'));
     check('attachments shown', (await js("document.querySelectorAll('.att').length")) === 2);
@@ -215,7 +219,14 @@ app.whenReady().then(async () => {
     await js("document.querySelector('[data-folder=INBOX]').click()"); await wait(1000);
     check('Inbox has them again', (await rows()) >= 4, await rows());
 
+    await js("document.querySelector('#list .row').click()"); await wait(700);
+    await js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))"); await wait(300);
+    check('Esc closes the email and hides the reading panel', await js("document.body.classList.contains('reader-closed') && !S.thread"));
+
     await js("document.querySelector('#settingsBtn').click()"); await wait(300);
+    check('12 themes to pick from', (await js("document.querySelectorAll('#wallChips button').length")) === 12);
+    await js("document.querySelector('[data-w=Aurora]').click()"); await wait(500);
+    check('Aurora theme applies', (await js("getComputedStyle(document.documentElement).getPropertyValue('--b1').trim()")) === '#1E4043');
     check('settings lists both accounts', (await js("document.querySelectorAll('#accountsManage .acct-row').length")) === 2);
     await shot('10-settings');
     await js("document.querySelector('#settings').hidden = true");

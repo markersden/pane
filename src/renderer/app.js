@@ -8,7 +8,15 @@ const WALLS = {
   Graphite: ['#3A3D44', '#2A2C31', '#45484F', '#1d1f23'],
   Slate: ['#2F3A46', '#232B34', '#3A4552', '#1a2129'],
   Mocha: ['#463C35', '#302924', '#4A4038', '#221d1a'],
-  Midnight: ['#232B3E', '#181E2B', '#2B344A', '#121725']
+  Midnight: ['#232B3E', '#181E2B', '#2B344A', '#121725'],
+  Forest: ['#2C3A33', '#1E2924', '#3A4B40', '#141b17'],
+  Ocean: ['#1F3A4F', '#15283A', '#2A4A63', '#0e1822'],
+  Plum: ['#3E2C47', '#2A1F33', '#4C3657', '#1a1320'],
+  Ember: ['#4D2F25', '#331F19', '#5E3A2C', '#1c1210'],
+  Rose: ['#4A2F3A', '#321F28', '#5A3845', '#1d1217'],
+  Aurora: ['#1E4043', '#2E2749', '#2B4F52', '#11191f'],
+  Sand: ['#4A4336', '#332E25', '#585040', '#1d1a15'],
+  Black: ['#1B1B1E', '#101012', '#242428', '#08080a']
 };
 // Soft tints that tell accounts apart without turning the grey glass colourful.
 const ACC_COLORS = ['#9db7d4', '#d4b49d', '#a7cfa0', '#c7a5d4', '#d4cb9d', '#9dd4cc'];
@@ -139,6 +147,11 @@ function applyWallpaper(name) {
   const w = WALLS[name];
   const root = document.documentElement.style;
   root.setProperty('--b1', w[0]); root.setProperty('--b2', w[1]); root.setProperty('--b3', w[2]); root.setProperty('--base', w[3]);
+  const chips = $('#wallChips');
+  if (!chips.children.length) {
+    chips.innerHTML = Object.entries(WALLS).map(([n, c]) =>
+      `<button data-w="${n}"><span class="swatch" style="background:linear-gradient(135deg, ${c[0]}, ${c[1]} 55%, ${c[2]})"></span>${n}</button>`).join('');
+  }
   $$('#wallChips button').forEach((b) => b.classList.toggle('on', b.dataset.w === name));
 }
 async function saveSettings(patch) {
@@ -475,6 +488,7 @@ function prefetchTop() {
 
 async function openThread(item) {
   const token = ++S.threadToken;
+  document.body.classList.remove('reader-closed');
   $('#readerEmpty').hidden = true;
   $('#thread').hidden = false;
   $('#dock').hidden = false;
@@ -504,8 +518,21 @@ async function openThread(item) {
   }
 }
 
+// With "hide the reading panel" on, the reader only shows while an email is open (or in Focus mode).
+function updateReaderVisibility() {
+  const auto = S.settings.autoHideReader !== false;
+  document.body.classList.toggle('reader-closed', auto && !S.thread && !S.zen);
+  $('#closeReader').hidden = !S.thread || !!S.zen;
+}
+function closeReader() {
+  if (!S.thread || S.zen) return;
+  S.thread = null; S.sel = -1; S.threadToken += 1;
+  $$('#list .row.on').forEach((r) => r.classList.remove('on'));
+  renderThread();
+}
 function renderThread() {
   const t = S.thread;
+  updateReaderVisibility();
   if (!t) {
     $('#readerEmpty').hidden = false;
     $('#thread').hidden = true;
@@ -1074,6 +1101,7 @@ function openSettings() {
   $('#optDarken').checked = !!S.settings.darkenEmails;
   $('#optImages').checked = !!S.settings.loadRemoteImages;
   $('#optLogos').checked = S.settings.senderLogos !== false;
+  $('#optAutoHide').checked = S.settings.autoHideReader !== false;
   $('#optNotify').checked = !!S.settings.notifications;
   $('#optTray').checked = !!S.settings.closeToTray;
   $('#optStartup').checked = !!S.settings.startWithWindows;
@@ -1547,6 +1575,8 @@ function bind() {
   $('#optImages').addEventListener('change', async (e) => { await saveSettings({ loadRemoteImages: e.target.checked }); renderThread(); });
   $('#optNotify').addEventListener('change', (e) => saveSettings({ notifications: e.target.checked }));
   $('#optLogos').addEventListener('change', async (e) => { await saveSettings({ senderLogos: e.target.checked }); renderList(); renderThread(); });
+  $('#optAutoHide').addEventListener('change', async (e) => { await saveSettings({ autoHideReader: e.target.checked }); updateReaderVisibility(); });
+  $('#closeReader').addEventListener('click', closeReader);
   $('#optTray').addEventListener('change', (e) => saveSettings({ closeToTray: e.target.checked }));
   $('#optStartup').addEventListener('change', (e) => saveSettings({ startWithWindows: e.target.checked }));
   $('#exitDemoBtn').addEventListener('click', async () => {
@@ -1622,7 +1652,13 @@ function bind() {
     }
     const typing = e.target && e.target.closest && e.target.closest('input, textarea, select');
     if (typing || e.ctrlKey || e.altKey || e.metaKey) return;
-    if (k === 'Escape') { if (S.zen) exitZen(); $('#settings').hidden = true; return; }
+    if (k === 'Escape') {
+      if (S.zen) exitZen();
+      else if (!$('#settings').hidden) $('#settings').hidden = true;
+      else if (!$('#snoozeMenu').hidden) $('#snoozeMenu').hidden = true;
+      else closeReader();
+      return;
+    }
     if (k === 'z') { e.preventDefault(); S.zen ? exitZen() : enterZen(); return; }
     if (S.zen) {
       if (k === 'j' || k === 'ArrowDown' || k === 'ArrowRight') { e.preventDefault(); zenSkip(); return; }

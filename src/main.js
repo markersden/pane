@@ -65,13 +65,17 @@ function startBounds() {
   return { x: wa.x + Math.round((wa.width - width) / 2), y: wa.y + Math.round((wa.height - height) / 2), width, height };
 }
 // Transparent windows can't use Windows' own maximize reliably, so Pane fills the screen's work area itself.
-let maxed = false, restoreBounds = null;
+let maxed = false, restoreBounds = null, resizingSelf = false, lastNormal = null;
 function sendWinState() { if (win) win.webContents.send('win:state', { maximized: maxed }); }
 function setMaxed(on) {
   if (!win || on === maxed) return;
-  if (on) { restoreBounds = win.getBounds(); win.setBounds(workArea(restoreBounds)); }
-  else if (restoreBounds) win.setBounds(restoreBounds);
+  // Windows can report "maximize"/"move" while the bounds change; resizingSelf tells those handlers it was us.
   maxed = on;
+  resizingSelf = true;
+  try {
+    if (on) { restoreBounds = lastNormal || win.getBounds(); win.setBounds(workArea(restoreBounds)); }
+    else if (restoreBounds) win.setBounds(restoreBounds);
+  } finally { setTimeout(() => { resizingSelf = false; }, 300); }
   sendWinState();
 }
 function createWindow() {
@@ -91,6 +95,8 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      // Undo-send and snooze timers must fire on time even when Pane is minimized or hidden in the tray.
+      backgroundThrottling: false,
       spellcheck: true
     }
   });
@@ -106,14 +112,23 @@ function createWindow() {
   win.webContents.on('will-navigate', (e) => e.preventDefault());
 
   maxed = false;
-  // Windows' own maximize (Win+Up, snapping to the top) becomes Pane's version.
-  win.on('maximize', () => { win.unmaximize(); setMaxed(true); });
+  lastNormal = null;
+  // Windows' own maximize (Win+Up, snapping to the top) already fills the screen: just note it, and
+  // remember the last normal size to go back to. (Never call unmaximize(): for transparent windows it
+  // jumps back to the size the window first opened at.)
+  win.on('maximize', () => {
+    if (maxed) return;
+    restoreBounds = lastNormal || restoreBounds;
+    maxed = true;
+    sendWinState();
+  });
   win.webContents.on('did-finish-load', sendWinState);
   // Dragging a filled-screen window by its top bar turns it back into a normal rounded window.
-  win.on('will-move', () => { if (maxed) { maxed = false; sendWinState(); } });
+  win.on('will-move', () => { if (maxed && !resizingSelf) { maxed = false; sendWinState(); } });
   // Remember size and place for next time.
   let boundsTimer;
   const saveBounds = () => {
+    if (!maxed && !resizingSelf && !win.isMinimized()) lastNormal = win.getBounds();
     clearTimeout(boundsTimer);
     boundsTimer = setTimeout(() => { if (win && !maxed && !win.isMinimized()) store.setSettings({ windowBounds: win.getBounds() }); }, 600);
   };
