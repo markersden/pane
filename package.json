@@ -3,6 +3,7 @@
   "productName": "Pane",
   "version": "0.1.0",
   "description": "A calm, dark glass Gmail client for Windows",
+  "author": "markersden",
   "main": "src/main.js",
   "private": true,
   "scripts": {

@@ -30,6 +30,9 @@ const accountList = () => (demoMode ? demo.ACCOUNTS : store.listAccounts());
 })();
 
 const APP_ICON = path.join(__dirname, 'assets', 'icon.png');
+// Pane's own identity on Windows: the taskbar button, its icon and notifications belong to Pane,
+// not to Electron's default ID (which Windows shows with Electron's logo).
+if (process.platform === 'win32') app.setAppUserModelId('app.pane.mail');
 
 
 // One window only: a second launch focuses the running app (it may be sitting in the tray).
