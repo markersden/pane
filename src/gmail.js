@@ -195,6 +195,11 @@ function walk(part, out) {
   (part.parts || []).forEach((p) => walk(p, out));
 }
 
+// Some senders (and Gmail itself) mark pictures used inside the email as attachments. If the email shows it
+// with cid:, it belongs in the email.
+function markInline(out) {
+  for (const a of out.attachments) if (a.cid && /^image\//.test(a.mimeType) && out.html.includes('cid:' + a.cid)) a.inline = true;
+}
 async function inlineImages(acc, messageId, html, atts) {
   const inline = atts.filter((a) => a.inline && a.cid && a.size < 3 * 1024 * 1024 && html.includes('cid:' + a.cid));
   await Promise.all(inline.map(async (a) => {
@@ -223,6 +228,7 @@ async function thread(acc, threadId) {
   const messages = await Promise.all((t.messages || []).map(async (m) => {
     const out = { html: '', text: '', attachments: [] };
     walk(m.payload, out);
+    markInline(out);
     if (out.html) out.html = await inlineImages(acc, m.id, out.html, out.attachments);
     const h = m.payload.headers;
     return {
@@ -280,11 +286,27 @@ function buildMime(msg) {
   const textPart = `Content-Type: text/plain; charset="UTF-8"\r\nContent-Transfer-Encoding: base64\r\n\r\n${b64lines(text)}\r\n`;
   let bodyPart;
   if (msg.html) {
+    // Pictures embedded in the HTML (signature logos, pasted images) go as inline parts the email points to
+    // with cid:, so every mail app shows them in place instead of as a separate file.
+    const pics = [];
+    const html = String(msg.html).replace(/(<img\b[^>]*?\bsrc\s*=\s*)(["'])data:(image\/[a-z0-9.+-]+);base64,([^"']+)\2/gi, (all, pre, q, type, data) => {
+      const cid = `pane${pics.length}.${require('crypto').randomBytes(6).toString('hex')}@pane`;
+      const ext = (type.split('/')[1] || 'png').replace('jpeg', 'jpg').replace(/\+.*/, '');
+      pics.push({ cid, type, data: Buffer.from(data.replace(/\s+/g, ''), 'base64'), name: `image${pics.length + 1}.${ext}` });
+      return `${pre}${q}cid:${cid}${q}`;
+    });
     const b = boundary();
-    bodyPart = `Content-Type: multipart/alternative; boundary="${b}"\r\n\r\n` +
+    const alt = `Content-Type: multipart/alternative; boundary="${b}"\r\n\r\n` +
       `--${b}\r\n${textPart}` +
-      `--${b}\r\nContent-Type: text/html; charset="UTF-8"\r\nContent-Transfer-Encoding: base64\r\n\r\n${b64lines(Buffer.from(msg.html, 'utf8'))}\r\n` +
+      `--${b}\r\nContent-Type: text/html; charset="UTF-8"\r\nContent-Transfer-Encoding: base64\r\n\r\n${b64lines(Buffer.from(html, 'utf8'))}\r\n` +
       `--${b}--\r\n`;
+    if (pics.length) {
+      const r = boundary();
+      bodyPart = `Content-Type: multipart/related; boundary="${r}"\r\n\r\n--${r}\r\n${alt}` +
+        pics.map((p) => `--${r}\r\nContent-Type: ${p.type}; name="${p.name}"\r\nContent-Disposition: inline; filename="${p.name}"\r\n` +
+          `Content-ID: <${p.cid}>\r\nX-Attachment-Id: ${p.cid.split('@')[0]}\r\nContent-Transfer-Encoding: base64\r\n\r\n${b64lines(p.data)}\r\n`).join('') +
+        `--${r}--\r\n`;
+    } else bodyPart = alt;
   } else bodyPart = textPart;
   const atts = msg.attachments || [];
   let mime;
@@ -351,6 +373,8 @@ async function openDraft(acc, messageId) {
   const m = d.message;
   const out = { html: '', text: '', attachments: [] };
   walk(m.payload, out);
+  markInline(out);
+  if (out.html) out.html = await inlineImages(acc, m.id, out.html, out.attachments);
   const h = m.payload.headers;
   return {
     draftId: d.id, messageId: m.id, threadId: m.threadId,
