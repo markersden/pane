@@ -46,6 +46,7 @@ const ICONS = {
   clip: '<path d="M21 11l-8.5 8.5a5 5 0 01-7-7L14 4a3.5 3.5 0 015 5l-8.5 8.5a2 2 0 01-3-3L15 7"/>',
   copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 012-2h10"/>',
   check: '<path d="M5 12l5 5 9-10"/>',
+  chev: '<path d="M6 9l6 6 6-6"/>',
   sidebar: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/>',
   pencil: '<path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/>',
   download: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
@@ -1067,12 +1068,106 @@ const quote = (m) => `\n\nOn ${fmtFull(m.date)}, ${m.from} <${m.fromEmail}> wrot
 const splitAddrs = (s) => String(s || '').split(',').map((x) => x.trim()).filter(Boolean);
 const addrOf = (s) => { const mm = /<([^>]+)>/.exec(s); return (mm ? mm[1] : s).trim().toLowerCase(); };
 
+// ----- signature -----
+// Gmail signatures are HTML written by the user. Keep formatting, links and images; drop anything that runs.
+function cleanSig(html, forDisplay) {
+  const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
+  doc.querySelectorAll('script,style,iframe,object,embed,form,input,button,link,meta,base,svg,math').forEach((n) => n.remove());
+  doc.body.querySelectorAll('*').forEach((el) => {
+    for (const a of [...el.attributes]) {
+      const n = a.name.toLowerCase(), v = a.value.trim();
+      if (n.startsWith('on')) el.removeAttribute(a.name);
+      else if (n === 'href' && !/^(https?:|mailto:|tel:)/i.test(v)) el.removeAttribute(a.name);
+      else if (n === 'src' && !/^(https:|data:image\/)/i.test(v)) el.removeAttribute(a.name);
+      else if (forDisplay && (n === 'style' || n === 'color' || n === 'bgcolor' || n === 'face')) el.removeAttribute(a.name);
+    }
+    if (el.tagName === 'A') { el.setAttribute('target', '_blank'); el.setAttribute('rel', 'noopener noreferrer'); }
+  });
+  return doc.body.innerHTML.trim();
+}
+function sigText(html) {
+  const doc = new DOMParser().parseFromString(String(html || '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/(div|p|tr|li|h\d)>/gi, '$&\n'), 'text/html');
+  return (doc.body.textContent || '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+const sigs = new Map(); // account -> Promise<html>
+function loadSig(acc) {
+  if (!sigs.has(acc)) sigs.set(acc, call('signature', acc).catch(() => { sigs.delete(acc); return ''; }));
+  return sigs.get(acc);
+}
+async function showSig() {
+  const c = S.compose; if (!c) return;
+  const acc = $('#cFrom').value;
+  const html = await loadSig(acc);
+  if (S.compose !== c || $('#cFrom').value !== acc) return;
+  c.sigHtml = html || '';
+  const on = !!c.sigHtml && c.sigOn !== false;
+  $('#cSigBody').innerHTML = on ? cleanSig(c.sigHtml, true) : '';
+  $('#cSig').hidden = !on;
+  $('#cSigAdd').hidden = !c.sigHtml || on;
+}
+
+// ----- From: Pane's own account picker (the Windows one is white and hard to read) -----
+function renderFrom() {
+  const cur = $('#cFrom').value;
+  $('#cFromBtn').innerHTML = `${accAvatar(cur)}<span class="from-text">${esc(accName(cur))}${accMeta(cur).name ? `<span class="muted small">${esc(accEmail(cur))}</span>` : ''}</span>${icon('chev').replace('<svg', '<svg class="chev"')}`;
+  $('#cFromMenu').innerHTML = S.accounts.map((a) => `<button type="button" class="from-opt ${a.id === cur ? 'on' : ''}" role="option" aria-selected="${a.id === cur}" data-from="${esc(a.id)}">
+    ${accAvatar(a.id)}<span class="from-text"><b>${esc(accName(a.id))}</b>${accMeta(a.id).name ? `<span>${esc(accEmail(a.id))}</span>` : ''}</span>${icon('check').replace('<svg', '<svg class="tick"')}</button>`).join('');
+}
+function toggleFromMenu(open) {
+  const m = $('#cFromMenu'), show = open === undefined ? m.hidden : open;
+  m.hidden = !show; $('#cFromBtn').setAttribute('aria-expanded', String(show));
+  if (show) { const on = m.querySelector('.on') || m.querySelector('.from-opt'); if (on) on.focus(); }
+}
+function bindFrom() {
+  $('#cFromBtn').addEventListener('click', () => toggleFromMenu());
+  $('#cFromMenu').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-from]'); if (!b) return;
+    $('#cFrom').value = b.dataset.from; renderFrom(); toggleFromMenu(false); $('#cFromBtn').focus();
+    if (S.compose) { S.compose.sigOn = undefined; showSig(); }
+  });
+  $('#cFromMenu').addEventListener('keydown', (e) => {
+    const opts = [...$$('#cFromMenu .from-opt')], i = opts.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const n = opts[(i + (e.key === 'ArrowDown' ? 1 : -1) + opts.length) % opts.length]; if (n) n.focus(); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); toggleFromMenu(false); $('#cFromBtn').focus(); }
+  });
+  document.addEventListener('mousedown', (e) => { if (!$('#cFromMenu').hidden && !e.target.closest('.from-field')) toggleFromMenu(false); });
+  $('#cSigRemove').addEventListener('click', () => { if (S.compose) { S.compose.sigOn = false; showSig(); } });
+  $('#cSigAdd').addEventListener('click', () => { if (S.compose) { S.compose.sigOn = true; showSig(); } });
+}
+
+// Turn the plain message into HTML: your text, then the signature, then the quoted email (as Gmail does).
+const textHtml = (s) => esc(s).replace(/\r?\n/g, '<br>');
+function quoteHtml(rest) {
+  const out = []; let q = [];
+  const flush = () => { if (q.length) { out.push(`<blockquote class="gmail_quote" style="margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex">${textHtml(q.join('\n'))}</blockquote>`); q = []; } };
+  for (const line of rest.replace(/^\s+/, '').split('\n')) {
+    if (/^>/.test(line)) q.push(line.replace(/^> ?/, ''));
+    else { flush(); out.push(textHtml(line) + '<br>'); }
+  }
+  flush();
+  return `<div class="gmail_quote">${out.join('')}</div>`;
+}
+function buildMessage(c, body) {
+  const sig = c.sigOn !== false && c.sigHtml ? c.sigHtml : '';
+  if (!sig) return { body, html: null };
+  const q = c.quote || '';
+  const split = q && body.endsWith(q) ? body.length - q.length : body.length;
+  const mine = body.slice(0, split).replace(/\s+$/, ''), rest = body.slice(split);
+  const text = mine + '\n\n' + sigText(sig) + (rest ? '\n\n' + rest.replace(/^\s+/, '') : '');
+  const html = `<div dir="ltr">${textHtml(mine)}</div><br><div class="gmail_signature" data-smartmail="gmail_signature">${cleanSig(sig, false)}</div>` + (rest.trim() ? '<br>' + quoteHtml(rest) : '');
+  return { body: text, html };
+}
+
 function fillCompose(c) {
+  if (c.quote === undefined) c.quote = c.body; // the quoted / forwarded part that starts in the box
   S.compose = c;
   $('#composeTitle').textContent = c.title;
-  $('#cFrom').innerHTML = S.accounts.map((a) => `<option value="${esc(a.id)}">${esc(accLabel(a.id))}</option>`).join('');
   $('#cFrom').value = c.account;
+  renderFrom();
+  toggleFromMenu(false);
   $('#fromRow').hidden = !multi();
+  $('#cSig').hidden = true; $('#cSigAdd').hidden = true;
+  showSig();
   $('#cTo').value = c.to;
   $('#cCc').value = c.cc;
   $('#ccRow').hidden = !c.cc;
@@ -1125,7 +1220,11 @@ function sendCompose() {
   };
   if (!payload.to.trim()) { $('#composeError').textContent = 'Add at least one recipient.'; $('#composeError').hidden = false; return; }
   const account = $('#cFrom').value || S.accounts[0].id;
-  const snapshot = { ...S.compose, ...payload, account, title: S.compose.title };
+  // Undo brings back exactly what you typed (the signature is added again on its own).
+  const snapshot = { ...S.compose, ...payload, account, title: S.compose.title, body: payload.body };
+  const built = buildMessage(S.compose, payload.body);
+  payload.body = built.body;
+  if (built.html) payload.html = built.html;
   closeCompose(true);
   const secs = Math.max(0, S.settings.undoSeconds ?? 6);
   const timer = setTimeout(async () => {
@@ -1920,6 +2019,7 @@ function bind() {
   $('#sideToggle').addEventListener('click', toggleSideMini);
   bindAccountEdit();
   bindPdf();
+  bindFrom();
   $('#optTray').addEventListener('change', (e) => saveSettings({ closeToTray: e.target.checked }));
   $('#optStartup').addEventListener('change', (e) => saveSettings({ startWithWindows: e.target.checked }));
   bindUpdates();

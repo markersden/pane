@@ -138,8 +138,11 @@ module.exports = {
   async attachment(acc, messageId, attachmentId) {
     return attachmentId === 'a1' || attachmentId === 'a2' ? samplePdf(attachmentId === 'a1' ? 'Lisbon itinerary' : 'Villa booking') : Buffer.from('This is a sample attachment from Pane demo mode.\n', 'utf8');
   },
-  async send(acc, { to, subject, body, threadId }) {
-    const m = mk(acc, 'Me', 'me@example.com', subject || '(no subject)', body || '', 0, ['SENT']);
+  async signature(acc) {
+    return acc === P ? '<div><b>Sam Sample</b><br>Product designer · <a href="https://example.com">example.com</a></div>' : '';
+  },
+  async send(acc, { to, subject, body, html, threadId }) {
+    const m = mk(acc, 'Me', 'me@example.com', subject || '(no subject)', body || '', 0, ['SENT'], { html: html || '' });
     if (threadId) m.threadId = threadId;
     m.to = to;
     messages.push(m);

@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld('glass', {
   trashThread: call('mail:trashThread'),
   untrashThread: call('mail:untrashThread'),
   send: call('mail:send'),
+  signature: call('mail:signature'),
   saveAttachment: call('mail:saveAttachment'),
   previewAttachment: call('mail:previewAttachment'),
   unsubscribe: call('mail:unsubscribe'),

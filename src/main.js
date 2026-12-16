@@ -335,6 +335,7 @@ handle('mail:modifyThread', (acc, id, add, remove) => backend().modifyThread(acc
 handle('mail:trashThread', (acc, id) => backend().trashThread(acc, id));
 handle('mail:untrashThread', (acc, id) => backend().untrashThread(acc, id));
 handle('mail:send', (acc, msg) => backend().send(acc, msg));
+handle('mail:signature', (acc) => backend().signature(acc));
 handle('mail:saveAttachment', async ({ account, messageId, attachmentId, filename }) => {
   const safeName = String(filename || 'attachment').replace(/[\\/:*?"<>|]+/g, '_');
   const { canceled, filePath } = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('downloads'), safeName) });

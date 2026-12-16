@@ -256,11 +256,22 @@
 <div id="composeWrap" class="modal-wrap" hidden>
   <form id="compose" class="glass compose" aria-label="New message">
     <div class="compose-head"><span id="composeTitle">New message</span><button type="button" class="icon-btn sm" id="composeClose" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-    <label class="field" id="fromRow"><span>From</span><select id="cFrom"></select></label>
+    <div class="field from-field" id="fromRow"><span>From</span>
+      <input type="hidden" id="cFrom">
+      <button type="button" class="from-btn" id="cFromBtn" aria-haspopup="listbox" aria-expanded="false"></button>
+      <div class="from-menu glass" id="cFromMenu" role="listbox" hidden></div>
+    </div>
     <label class="field"><span>To</span><input id="cTo" autocomplete="off" spellcheck="false"><button type="button" class="link-btn" id="ccToggle">Cc</button></label>
     <label class="field" id="ccRow" hidden><span>Cc</span><input id="cCc" autocomplete="off" spellcheck="false"></label>
     <label class="field"><span>Subject</span><input id="cSubject" autocomplete="off"></label>
-    <textarea id="cBody" aria-label="Message"></textarea>
+    <div class="compose-body">
+      <textarea id="cBody" aria-label="Message"></textarea>
+      <div class="sig" id="cSig" hidden>
+        <div class="sig-head"><span>Signature</span><button type="button" class="sig-x" id="cSigRemove" title="Leave the signature off this email" aria-label="Remove signature"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+        <div class="sig-body" id="cSigBody"></div>
+      </div>
+      <button type="button" class="link-btn sig-add" id="cSigAdd" hidden>Add signature</button>
+    </div>
     <p id="composeError" class="error" hidden></p>
     <div class="compose-foot">
       <button type="submit" class="btn primary" id="sendBtn">Send</button>

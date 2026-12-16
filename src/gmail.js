@@ -257,8 +257,46 @@ async function attachment(acc, messageId, attachmentId) {
 const encodeHeader = (s) => (/^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${Buffer.from(s, 'utf8').toString('base64')}?=`);
 const clean = (s) => String(s || '').replace(/[\r\n]+/g, ' ').trim();
 
-async function send(acc, { to, cc, bcc, subject, body, threadId, inReplyTo, references }) {
+// The account's Gmail signature (HTML), from Gmail's own settings. Cached for 10 minutes.
+const sigCache = new Map();
+async function signature(acc) {
+  const hit = sigCache.get(acc);
+  if (hit && Date.now() - hit.at < 10 * 60000) return hit.html;
+  const r = (await api(acc, '/settings/sendAs')) || {};
+  const list = r.sendAs || [];
+  const me = list.find((s) => s.isPrimary) || list.find((s) => s.isDefault) || list[0];
+  const html = (me && me.signature) || '';
+  sigCache.set(acc, { html, at: Date.now() });
+  return html;
+}
+
+const b64lines = (s) => Buffer.from(String(s || ''), 'utf8').toString('base64').replace(/(.{76})/g, '$1\r\n');
+
+async function send(acc, { to, cc, bcc, subject, body, html, threadId, inReplyTo, references }) {
   if (!clean(to)) throw new Error('Add at least one recipient.');
+  const head = [
+    `To: ${clean(to)}`,
+    cc && clean(cc) ? `Cc: ${clean(cc)}` : null,
+    bcc && clean(bcc) ? `Bcc: ${clean(bcc)}` : null,
+    `Subject: ${encodeHeader(clean(subject))}`,
+    inReplyTo ? `In-Reply-To: ${clean(inReplyTo)}` : null,
+    inReplyTo ? `References: ${clean([references, inReplyTo].filter(Boolean).join(' '))}` : null,
+    'MIME-Version: 1.0'
+  ].filter(Boolean);
+  if (html) {
+    // Text and HTML versions of the same message (the HTML one carries the signature's formatting).
+    const b = 'pane_' + Math.random().toString(36).slice(2);
+    const mime = head.concat([`Content-Type: multipart/alternative; boundary="${b}"`]).join('\r\n') + '\r\n\r\n' +
+      `--${b}\r\nContent-Type: text/plain; charset="UTF-8"\r\nContent-Transfer-Encoding: base64\r\n\r\n${b64lines(body)}\r\n` +
+      `--${b}\r\nContent-Type: text/html; charset="UTF-8"\r\nContent-Transfer-Encoding: base64\r\n\r\n${b64lines(html)}\r\n` +
+      `--${b}--\r\n`;
+    const raw = Buffer.from(mime, 'utf8').toString('base64url');
+    return api(acc, '/messages/send', { method: 'POST', body: JSON.stringify(threadId ? { raw, threadId } : { raw }) });
+  }
+  return sendPlain(acc, { to, cc, bcc, subject, body, threadId, inReplyTo, references });
+}
+
+async function sendPlain(acc, { to, cc, bcc, subject, body, threadId, inReplyTo, references }) {
   const lines = [
     `To: ${clean(to)}`,
     cc && clean(cc) ? `Cc: ${clean(cc)}` : null,
@@ -275,4 +313,4 @@ async function send(acc, { to, cc, bcc, subject, body, threadId, inReplyTo, refe
   return api(acc, '/messages/send', { method: 'POST', body: JSON.stringify(threadId ? { raw, threadId } : { raw }) });
 }
 
-module.exports = { profile, labels, list, threadSummaries, thread, modify, modifyThread, trashThread, untrashThread, attachment, send };
+module.exports = { profile, labels, list, threadSummaries, thread, modify, modifyThread, trashThread, untrashThread, attachment, send, signature };

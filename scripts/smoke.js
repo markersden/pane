@@ -178,6 +178,12 @@ app.whenReady().then(async () => {
     await js("document.querySelector('#replyBtn').click()"); await wait(400);
     check('reply prefilled from the right account', (await js("document.querySelector('#cFrom').value")) === 'demo_personal' && (await js("document.querySelector('#cTo').value")) === 'Mom <mom@example.com>');
     await js("document.querySelector('#cBody').value = 'Will call tonight!' + document.querySelector('#cBody').value");
+    await until("!document.querySelector('#cSig').hidden", 3000);
+    check('Gmail signature shows under the reply', /Sam Sample/.test(await js("document.querySelector('#cSigBody').textContent")));
+    await js("document.querySelector('#cFromBtn').click()"); await wait(200);
+    check('From menu lists both accounts, readable', await js("(() => { const o = [...document.querySelectorAll('#cFromMenu .from-opt')]; return o.length === 2 && o.every(b => b.textContent.trim().length > 3 && getComputedStyle(b).color !== getComputedStyle(b).backgroundColor); })()"));
+    await shot('5a-from-menu');
+    await js("document.querySelector('#cFromBtn').click()"); await wait(100);
     await shot('5-reply');
     await js("document.querySelector('#sendBtn').click()"); await wait(200);
     check('undo send offered', (await toastText()) === 'Sending…' && (await js("!document.querySelector('#toastAction').hidden")));
@@ -185,6 +191,8 @@ app.whenReady().then(async () => {
     check('undo reopens the draft', (await js("!document.querySelector('#composeWrap').hidden && document.querySelector('#cBody').value.startsWith('Will call tonight!')")));
     await js("document.querySelector('#sendBtn').click()"); await wait(1800);
     check('sent after the undo window', (await toastText()) === 'Sent', [await toastText(), await js('JSON.stringify(S.settings)')]);
+    const sentHtml = await js("(() => { const m = S.thread && S.thread.messages[S.thread.messages.length - 1]; return m ? (m.html || '') : ''; })()");
+    check('sent reply carries the signature before the quote', /Will call tonight!/.test(sentHtml) && sentHtml.indexOf('Sam Sample') > sentHtml.indexOf('Will call tonight!') && sentHtml.indexOf('Sam Sample') < sentHtml.indexOf('gmail_quote') && sentHtml.indexOf('gmail_quote') > 0, sentHtml.slice(0, 300));
     check('reply appears in thread', (await js("document.querySelectorAll('#thread .msg').length")) === 2,
       await js("JSON.stringify({sel: S.sel, folder: S.folder, cat: S.category, thread: S.thread && S.thread.id, msgs: S.thread && S.thread.messages.length, rows: S.items.map(m => m.subject.slice(0, 12)), toast: document.querySelector('#toastText').textContent})"));
 
