@@ -19,7 +19,7 @@
       "package.json"
     ],
     "publish": [{ "provider": "github", "owner": "markersden", "repo": "pane", "releaseType": "release" }],
-    "copyright": "ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â© 2026 markersden",
+    "copyright": "© 2026 markersden",
     "win": {
       "target": [
         "nsis",
