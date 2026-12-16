@@ -27,6 +27,9 @@ app.whenReady().then(async () => {
     return js(`(${find} || {click(){}}).click()`);
   };
   const rows = () => js("document.querySelectorAll('#list .row').length");
+  const demo = require(path.join(__dirname, '..', 'src', 'demo.js'));
+  const type = (sel, text) => js(`(() => { const i = document.querySelector(${JSON.stringify(sel)}); i.focus(); i.value = ${JSON.stringify(text)}; i.setSelectionRange(i.value.length, i.value.length); i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  const keyOn = (sel, k) => js(`document.querySelector(${JSON.stringify(sel)}).dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(k)}, bubbles: true }))`);
   const h2 = () => js("(document.querySelector('#thread h2')||{}).textContent");
   const key = (k, ctrl = false) => js(`document.dispatchEvent(new KeyboardEvent('keydown', {key: ${JSON.stringify(k)}, ctrlKey: ${ctrl}}))`);
   const toastText = () => js("document.querySelector('#toast').hidden ? '' : document.querySelector('#toastText').textContent");
@@ -177,7 +180,7 @@ app.whenReady().then(async () => {
     await clickRow('Call me'); await wait(800);
     await js("document.querySelector('#replyBtn').click()"); await wait(400);
     check('reply prefilled from the right account', (await js("document.querySelector('#cFrom').value")) === 'demo_personal' && (await js("document.querySelector('#cTo').value")) === 'Mom <mom@example.com>');
-    await js("document.querySelector('#cBody').value = 'Will call tonight!' + document.querySelector('#cBody').value");
+    await js("(() => { const e = document.querySelector('#cBody'); e.innerHTML = 'Will call tonight!'; e.dispatchEvent(new Event('input', { bubbles: true })); })()");
     await until("!document.querySelector('#cSig').hidden", 3000);
     check('Gmail signature shows under the reply', /Sam Sample/.test(await js("document.querySelector('#cSigBody').textContent")));
     await js("document.querySelector('#cFromBtn').click()"); await wait(200);
@@ -188,7 +191,7 @@ app.whenReady().then(async () => {
     await js("document.querySelector('#sendBtn').click()"); await wait(200);
     check('undo send offered', (await toastText()) === 'Sending…' && (await js("!document.querySelector('#toastAction').hidden")));
     await js("document.querySelector('#toastAction').click()"); await wait(300);
-    check('undo reopens the draft', (await js("!document.querySelector('#composeWrap').hidden && document.querySelector('#cBody').value.startsWith('Will call tonight!')")));
+    check('undo reopens the draft', (await js("!document.querySelector('#composeWrap').hidden && document.querySelector('#cBody').textContent.startsWith('Will call tonight!')")));
     await js("document.querySelector('#sendBtn').click()"); await wait(1800);
     check('sent after the undo window', (await toastText()) === 'Sent', [await toastText(), await js('JSON.stringify(S.settings)')]);
     const sentHtml = await js("(() => { const m = S.thread && S.thread.messages[S.thread.messages.length - 1]; return m ? (m.html || '') : ''; })()");
@@ -201,6 +204,117 @@ app.whenReady().then(async () => {
     check('archive with E is instant', (await rows()) === before - 1);
     await js("document.querySelector('#toastAction').click()"); await wait(500);
     check('undo archive puts it back', (await rows()) === before, await rows());
+
+
+    // ---------- 0.2.8: Gmail basics ----------
+    // Picture attachments preview inside Pane.
+    await clickRow('Photos'); await wait(700);
+    await js("(document.querySelector('[data-preview]') || {click(){}}).click()");
+    check('picture attachment opens in the viewer', await until("!document.querySelector('#pdfWrap').hidden && document.querySelector('#pdfWrap').classList.contains('img-mode') && (document.querySelector('.img-view') || {}).naturalWidth === 320"));
+    await shot('14-image-preview');
+    await key('Escape'); await wait(200);
+    check('Esc closes the picture', await js("document.querySelector('#pdfWrap').hidden"));
+
+    // New email: contact suggestions, Bcc, formatting, attachments, draft autosave.
+    await key('c'); await wait(300);
+    await type('#cTo', 'emm');
+    check('contact suggestions while typing', await until("!document.querySelector('#cSuggest').hidden && /Emma Clarke/.test(document.querySelector('#cSuggest').textContent)"));
+    await shot('15-suggest');
+    await keyOn('#cTo', 'Enter'); await wait(150);
+    check('picking a suggestion fills the address', (await js("document.querySelector('#cTo').value")).startsWith('Emma Clarke <emma@example.com>,'), await js("document.querySelector('#cTo').value"));
+    check('Enter in an address field does not send', await js("!document.querySelector('#composeWrap').hidden"));
+    await js("document.querySelector('#bccToggle').click()"); await wait(100);
+    await type('#cBcc', 'james@example.com');
+    await js("document.querySelector('#cSuggest').hidden = true");
+    await type('#cSubject', 'Plan for Saturday');
+    await js("(() => { const e = document.querySelector('#cBody'); e.focus(); e.innerHTML = 'Hi Emma, <b>bring snacks</b>!<ul><li>Chips</li><li>Juice</li></ul>'; e.dispatchEvent(new Event('input', { bubbles: true })); })()");
+    check('formatting bar shown', await js("!document.querySelector('#fmtBar').hidden && document.querySelectorAll('#fmtBar [data-cmd]').length >= 7"));
+    await js(`addFiles(call('addPaths', [${JSON.stringify(path.join(__dirname, '..', 'package.json'))}]))`);
+    check('attached file shows as a chip', await until("/package\\.json/.test(document.querySelector('#cFiles').textContent) && !document.querySelector('#cFiles').hidden"));
+    check('draft saves by itself', await until("/Draft saved/.test(document.querySelector('#draftState').textContent)", 6000), await js("document.querySelector('#draftState').textContent"));
+    await shot('16-compose');
+    // A signature with a big logo (like many school and work ones) stays small and tidy in the compose window.
+    await js("document.querySelector('#cFromBtn').click()"); await wait(150);
+    await js("document.querySelector('[data-from=demo_work]').click()");
+    await until("/Alex Morgan/.test(document.querySelector('#cSigBody').textContent)", 3000);
+    await wait(300);
+    check('big signature logo is kept small while writing', await js("(() => { const i = document.querySelector('#cSigBody img'); return !!i && i.getBoundingClientRect().height <= 57; })()"), await js("(document.querySelector('#cSigBody img') || {}).outerHTML?.slice(0, 80)"));
+    await js("document.querySelector('#cScroll').scrollTop = 999"); await shot('16b-signature-logo');
+    await js("document.querySelector('#cFromBtn').click()"); await wait(150);
+    await js("document.querySelector('[data-from=demo_personal]').click()"); await wait(400);
+    await key('Escape');
+    await js("document.querySelector('#compose').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))"); await wait(600);
+    check('closing keeps it in Drafts', await js("document.querySelector('#composeWrap').hidden") && /Saved to Drafts/.test(await toastText()), await toastText());
+    await js("document.querySelector('[data-view=demo_personal]').click()"); await wait(700);
+    await js("document.querySelector('[data-folder=DRAFT]').click()"); await wait(900);
+    check('draft listed in Drafts', /Plan for Saturday/.test(await js("document.querySelector('#list').textContent")));
+    await clickRow('Plan for Saturday'); await wait(800);
+    check('draft reopens with everything', await js("!document.querySelector('#composeWrap').hidden && /Emma/.test(document.querySelector('#cTo').value) && document.querySelector('#cBcc').value.includes('james@') && /bring snacks/.test(document.querySelector('#cBody').innerHTML) && /package\\.json/.test(document.querySelector('#cFiles').textContent)"),
+      await js("JSON.stringify({to: document.querySelector('#cTo').value, bcc: document.querySelector('#cBcc').value, files: document.querySelector('#cFiles').textContent})"));
+    await js("document.querySelector('#sendBtn').click()"); await wait(400);
+    await js("document.querySelector('#toast').hidden = true");
+    await until("/Sent/.test(document.querySelector('#toastText').textContent)", 9000);
+    const sent = demo._lastSent() || {};
+    check('sent with Bcc, formatting and the attachment', sent.bcc === 'james@example.com' && /<b>bring snacks<\/b>/.test(sent.html || '') && /<li>Chips<\/li>/.test(sent.html || '') && (sent.attachments || []).some((a) => a.name === 'package.json' && a.size > 100), JSON.stringify({ bcc: sent.bcc, att: sent.attachments }));
+    check('sent draft leaves Drafts', await until("!/Plan for Saturday/.test(document.querySelector('#list').textContent)", 4000));
+
+    // Schedule send.
+    await key('c'); await wait(300);
+    await type('#cTo', 'olivia@example.com'); await js("document.querySelector('#cSuggest').hidden = true");
+    await type('#cSubject', 'Happy birthday');
+    await js("(() => { const e = document.querySelector('#cBody'); e.innerHTML = 'Have a great day!'; e.dispatchEvent(new Event('input', { bubbles: true })); })()");
+    await js("document.querySelector('#schedBtn').click()"); await wait(200);
+    check('schedule menu opens', await js("!document.querySelector('#schedMenu').hidden && document.querySelectorAll('#schedMenu [data-sched]').length >= 2"));
+    await shot('17-schedule');
+    await js("document.querySelector('#schedMenu [data-sched]').click()"); await wait(800);
+    check('scheduled', /^Scheduled for/.test(await toastText()) && await js("document.querySelector('#composeWrap').hidden"), await toastText());
+    await js("document.querySelector('[data-folder=SCHEDULED]').click()"); await wait(800);
+    check('Scheduled folder lists it', (await rows()) === 1 && /Happy birthday/.test(await js("document.querySelector('#list').textContent")));
+    await clickRow('Happy birthday'); await wait(400);
+    check('scheduled email shows when it sends', await js("!!document.querySelector('.sched-card') && !!document.querySelector('[data-sched-edit]')"));
+    await shot('18-scheduled');
+    await js("document.querySelector('[data-sched-edit]').click()"); await wait(800);
+    check('Edit brings it back to the compose window', await js("!document.querySelector('#composeWrap').hidden && document.querySelector('#cSubject').value === 'Happy birthday'"));
+    check('and it is no longer scheduled', (await rows()) === 0);
+    await js("document.querySelector('#discardBtn').click()"); await wait(600);
+
+    // Several emails at once.
+    await js("document.querySelector('[data-view=all]').click()"); await wait(400);
+    await js("document.querySelector('[data-folder=INBOX]').click()"); await wait(1200);
+    const n0 = await rows();
+    await js("document.querySelectorAll('#list .row [data-pick]')[0].click()");
+    await js("document.querySelectorAll('#list .row [data-pick]')[1].click()"); await wait(150);
+    check('ticking two emails shows the selection bar', await js("!document.querySelector('#bulkBar').hidden && document.querySelector('#bulkCount').textContent === '2 selected' && document.querySelectorAll('#list .row.picked').length === 2"));
+    await shot('19-bulk');
+    await js("document.querySelector('[data-bulk=archive]').click()"); await wait(700);
+    check('archive both at once', (await rows()) === n0 - 2 && /Archived 2/.test(await toastText()), [await rows(), n0, await toastText()]);
+    await js("document.querySelector('#toastAction').click()");
+    check('undo brings both back', await until(`document.querySelectorAll('#list .row').length === ${n0}`, 4000), await rows());
+    await key('a', true); await wait(150);
+    check('Ctrl+A selects everything', await js("document.querySelectorAll('#list .row.picked').length === document.querySelectorAll('#list .row').length"));
+    await key('Escape'); await wait(100);
+    check('Esc clears the selection', await js("document.querySelector('#bulkBar').hidden && !document.querySelector('#list .row.picked')"));
+
+    // Labels, spam and mute on the open email.
+    await js("document.querySelector('[data-view=demo_personal]').click()"); await wait(1000);
+    await clickRow('Call me'); await wait(700);
+    await key('l'); await wait(200);
+    check('L opens the label picker', await js("!document.querySelector('#labelMenu').hidden && document.querySelectorAll('#labelOpts .label-opt').length === 2"));
+    await js("document.querySelector('#labelNewName').value = 'Family'; document.querySelector('#labelNew').requestSubmit()"); await wait(700);
+    check('new label made and added', /Added to Family/.test(await toastText()) && await js("S.labels.demo_personal.user.some(l => l.name === 'Family') && /Family/.test(document.querySelector('#labels').textContent)"), await toastText());
+    await shot('20-labels');
+    await key('Escape'); await wait(100);
+    const n1 = await rows();
+    await key('!'); await wait(500);
+    check('report spam with !', (await rows()) === n1 - 1 && /spam/.test(await toastText()));
+    await js("document.querySelector('#toastAction').click()"); await wait(600);
+    check('undo spam', (await rows()) === n1);
+    await clickRow('Call me'); await wait(600);
+    await key('m'); await wait(500);
+    check('mute with M', /^Muted/.test(await toastText()) && (await rows()) === n1 - 1, await toastText());
+    await js("document.querySelector('#toastAction').click()"); await wait(800);
+    check('undo mute', (await rows()) === n1 && await js("!(S.settings.muted || []).length"));
+    await js("document.querySelector('[data-view=all]').click()"); await wait(900);
 
     await clickRow('Photos'); await wait(700);
     await key('b'); await wait(300);
@@ -321,7 +435,9 @@ app.whenReady().then(async () => {
     check('Ctrl+B brings the names back', (await js("document.querySelector('.sidebar').offsetWidth")) > 150);
     await js("document.querySelector('#settingsBtn').click()"); await wait(300);
     check('settings lists both accounts', (await js("document.querySelectorAll('#accountsManage .acct-row').length")) === 2);
+    await js("document.querySelector('#addAccountBtn').hidden = false");
     await shot('10-settings');
+    await js("document.querySelector('#settings').scrollTop = 0"); await shot('10b-accounts');
     await js("document.querySelector('#settings').hidden = true");
 
     // Laptop-size windows: everything stays inside the frame.

@@ -4,6 +4,7 @@ const { webFetch } = require('./web');
 
 const ROOT = 'https://gmail.googleapis.com';
 const BASE = ROOT + '/gmail/v1/users/me';
+const UPLOAD = ROOT + '/upload/gmail/v1/users/me';
 
 async function request(acc, url, opts = {}, retried = false) {
   const token = await auth.getAccessToken(acc);
@@ -253,9 +254,140 @@ async function attachment(acc, messageId, attachmentId) {
   return Buffer.from(data, 'base64url');
 }
 
-// ---------- sending ----------
+// ---------- writing: one MIME builder for sending, drafts and scheduled mail ----------
 const encodeHeader = (s) => (/^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${Buffer.from(s, 'utf8').toString('base64')}?=`);
 const clean = (s) => String(s || '').replace(/[\r\n]+/g, ' ').trim();
+const b64lines = (buf) => Buffer.from(buf).toString('base64').replace(/(.{76})/g, '$1\r\n');
+const boundary = () => 'pane_' + require('crypto').randomBytes(9).toString('hex');
+// RFC 2231 file names (non-English names keep working).
+const fileParam = (name) => {
+  const n = String(name || 'file').replace(/[\r\n"\\]+/g, '_');
+  return /^[\x20-\x7e]*$/.test(n) ? `filename="${n}"` : `filename*=UTF-8''${encodeURIComponent(n)}`;
+};
+
+// msg: { to, cc, bcc, subject, body (plain text), html?, inReplyTo?, references?, attachments?: [{ name, mimeType, data: Buffer }] }
+function buildMime(msg) {
+  const head = [
+    msg.to && clean(msg.to) ? `To: ${clean(msg.to)}` : null,
+    msg.cc && clean(msg.cc) ? `Cc: ${clean(msg.cc)}` : null,
+    msg.bcc && clean(msg.bcc) ? `Bcc: ${clean(msg.bcc)}` : null,
+    `Subject: ${encodeHeader(clean(msg.subject))}`,
+    msg.inReplyTo ? `In-Reply-To: ${clean(msg.inReplyTo)}` : null,
+    msg.inReplyTo ? `References: ${clean([msg.references, msg.inReplyTo].filter(Boolean).join(' '))}` : null,
+    'MIME-Version: 1.0'
+  ].filter(Boolean);
+  const text = Buffer.from(String(msg.body || ''), 'utf8');
+  const textPart = `Content-Type: text/plain; charset="UTF-8"\r\nContent-Transfer-Encoding: base64\r\n\r\n${b64lines(text)}\r\n`;
+  let bodyPart;
+  if (msg.html) {
+    const b = boundary();
+    bodyPart = `Content-Type: multipart/alternative; boundary="${b}"\r\n\r\n` +
+      `--${b}\r\n${textPart}` +
+      `--${b}\r\nContent-Type: text/html; charset="UTF-8"\r\nContent-Transfer-Encoding: base64\r\n\r\n${b64lines(Buffer.from(msg.html, 'utf8'))}\r\n` +
+      `--${b}--\r\n`;
+  } else bodyPart = textPart;
+  const atts = msg.attachments || [];
+  let mime;
+  if (atts.length) {
+    const b = boundary();
+    mime = head.join('\r\n') + `\r\nContent-Type: multipart/mixed; boundary="${b}"\r\n\r\n` +
+      `--${b}\r\n${bodyPart}` +
+      atts.map((a) => `--${b}\r\nContent-Type: ${clean(a.mimeType) || 'application/octet-stream'}; name="${encodeHeader(String(a.name || 'file').replace(/[\r\n"\\]+/g, '_'))}"\r\n` +
+        `Content-Disposition: attachment; ${fileParam(a.name)}\r\nContent-Transfer-Encoding: base64\r\n\r\n${b64lines(a.data)}\r\n`).join('') +
+      `--${b}--\r\n`;
+  } else mime = head.join('\r\n') + '\r\n' + bodyPart;
+  return Buffer.from(mime, 'utf8').toString('base64url');
+}
+
+async function send(acc, msg) {
+  if (!clean(msg.to) && !clean(msg.cc) && !clean(msg.bcc)) throw new Error('Add at least one recipient.');
+  return sendRaw(acc, buildMime(msg), msg.threadId);
+}
+// Gmail's plain endpoints only take small messages. Bigger ones (attachments) go through its upload
+// endpoint as a multipart/related request: the JSON part, then the email itself (up to 35 MB).
+const BIG = 3 * 1024 * 1024;
+async function uploadMessage(acc, path, method, raw, meta) {
+  const b = boundary();
+  const body = Buffer.concat([
+    Buffer.from(`--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${b}\r\nContent-Type: message/rfc822\r\n\r\n`, 'utf8'),
+    Buffer.from(raw, 'base64url'),
+    Buffer.from(`\r\n--${b}--\r\n`, 'utf8')
+  ]);
+  const res = await request(acc, UPLOAD + path + '?uploadType=multipart', { method, body, headers: { 'Content-Type': `multipart/related; boundary=${b}` } });
+  const text = await res.text();
+  return text ? JSON.parse(text) : null;
+}
+const sendRaw = (acc, raw, threadId) => (raw.length > BIG
+  ? uploadMessage(acc, '/messages/send', 'POST', raw, threadId ? { threadId } : {})
+  : api(acc, '/messages/send', { method: 'POST', body: JSON.stringify(threadId ? { raw, threadId } : { raw }) }));
+
+// ---------- drafts (Gmail's own, so they show up in Gmail too) ----------
+async function saveDraft(acc, draftId, msg) {
+  const raw = buildMime(msg);
+  const thread = msg.threadId ? { threadId: msg.threadId } : {};
+  let r;
+  if (raw.length > BIG) {
+    r = await uploadMessage(acc, draftId ? `/drafts/${draftId}` : '/drafts', draftId ? 'PUT' : 'POST', raw, draftId ? { id: draftId, message: thread } : { message: thread });
+  } else {
+    const message = { raw, ...thread };
+    r = draftId
+      ? await api(acc, `/drafts/${draftId}`, { method: 'PUT', body: JSON.stringify({ id: draftId, message }) })
+      : await api(acc, '/drafts', { method: 'POST', body: JSON.stringify({ message }) });
+  }
+  return { id: r.id, messageId: r.message && r.message.id };
+}
+const deleteDraft = (acc, draftId) => api(acc, `/drafts/${draftId}`, { method: 'DELETE' }).catch(() => null);
+
+// Opening a message from the Drafts folder: find its draft and read it back into the compose window.
+async function openDraft(acc, messageId) {
+  let pageToken, found = null;
+  do {
+    const r = (await api(acc, '/drafts' + qs({ maxResults: 500, pageToken, fields: 'drafts(id,message/id),nextPageToken' }))) || {};
+    found = (r.drafts || []).find((d) => d.message && d.message.id === messageId);
+    pageToken = r.nextPageToken;
+  } while (!found && pageToken);
+  if (!found) throw new Error("This draft couldn't be found. It may have been sent or deleted.");
+  const d = await api(acc, `/drafts/${found.id}` + qs({ format: 'full' }));
+  const m = d.message;
+  const out = { html: '', text: '', attachments: [] };
+  walk(m.payload, out);
+  const h = m.payload.headers;
+  return {
+    draftId: d.id, messageId: m.id, threadId: m.threadId,
+    to: header(h, 'To'), cc: header(h, 'Cc'), bcc: header(h, 'Bcc'), subject: header(h, 'Subject'),
+    inReplyTo: header(h, 'In-Reply-To'), references: header(h, 'References'),
+    html: out.html, text: out.text,
+    attachments: out.attachments.filter((a) => !a.inline).map((a) => ({ attachmentId: a.attachmentId, filename: a.filename, mimeType: a.mimeType, size: a.size }))
+  };
+}
+
+// ---------- contacts: people you've written to (from your Sent mail) ----------
+async function contacts(acc) {
+  const r = (await api(acc, '/messages' + qs({ labelIds: 'SENT', maxResults: 150, fields: 'messages(id)' }))) || {};
+  const ids = (r.messages || []).map((m) => m.id);
+  const people = new Map();
+  for (let i = 0; i < ids.length; i += 50) {
+    const metas = await batchGet(acc, ids.slice(i, i + 50).map((id) => `/messages/${id}` + qs({ format: 'metadata', metadataHeaders: ['To', 'Cc'], fields: 'internalDate,payload/headers' })));
+    for (const m of metas) {
+      if (!m || !m.payload) continue;
+      const line = [header(m.payload.headers, 'To'), header(m.payload.headers, 'Cc')].filter(Boolean).join(',');
+      for (const part of line.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/)) {
+        const a = parseAddress(part.trim());
+        if (!a.email || !/@/.test(a.email)) continue;
+        const k = a.email.toLowerCase();
+        const p = people.get(k) || { name: '', email: a.email, count: 0, last: 0 };
+        if (a.name && a.name !== a.email) p.name = a.name;
+        p.count += 1; p.last = Math.max(p.last, Number(m.internalDate) || 0);
+        people.set(k, p);
+      }
+    }
+  }
+  return [...people.values()];
+}
+
+// ---------- labels ----------
+const createLabel = (acc, name) => api(acc, '/labels', { method: 'POST', body: JSON.stringify({ name: String(name).trim(), labelListVisibility: 'labelShow', messageListVisibility: 'show' }) })
+  .then((l) => ({ id: l.id, name: l.name }));
 
 // The account's Gmail signature (HTML), from Gmail's own settings. Cached for 10 minutes.
 const sigCache = new Map();
@@ -270,47 +402,7 @@ async function signature(acc) {
   return html;
 }
 
-const b64lines = (s) => Buffer.from(String(s || ''), 'utf8').toString('base64').replace(/(.{76})/g, '$1\r\n');
-
-async function send(acc, { to, cc, bcc, subject, body, html, threadId, inReplyTo, references }) {
-  if (!clean(to)) throw new Error('Add at least one recipient.');
-  const head = [
-    `To: ${clean(to)}`,
-    cc && clean(cc) ? `Cc: ${clean(cc)}` : null,
-    bcc && clean(bcc) ? `Bcc: ${clean(bcc)}` : null,
-    `Subject: ${encodeHeader(clean(subject))}`,
-    inReplyTo ? `In-Reply-To: ${clean(inReplyTo)}` : null,
-    inReplyTo ? `References: ${clean([references, inReplyTo].filter(Boolean).join(' '))}` : null,
-    'MIME-Version: 1.0'
-  ].filter(Boolean);
-  if (html) {
-    // Text and HTML versions of the same message (the HTML one carries the signature's formatting).
-    const b = 'pane_' + Math.random().toString(36).slice(2);
-    const mime = head.concat([`Content-Type: multipart/alternative; boundary="${b}"`]).join('\r\n') + '\r\n\r\n' +
-      `--${b}\r\nContent-Type: text/plain; charset="UTF-8"\r\nContent-Transfer-Encoding: base64\r\n\r\n${b64lines(body)}\r\n` +
-      `--${b}\r\nContent-Type: text/html; charset="UTF-8"\r\nContent-Transfer-Encoding: base64\r\n\r\n${b64lines(html)}\r\n` +
-      `--${b}--\r\n`;
-    const raw = Buffer.from(mime, 'utf8').toString('base64url');
-    return api(acc, '/messages/send', { method: 'POST', body: JSON.stringify(threadId ? { raw, threadId } : { raw }) });
-  }
-  return sendPlain(acc, { to, cc, bcc, subject, body, threadId, inReplyTo, references });
-}
-
-async function sendPlain(acc, { to, cc, bcc, subject, body, threadId, inReplyTo, references }) {
-  const lines = [
-    `To: ${clean(to)}`,
-    cc && clean(cc) ? `Cc: ${clean(cc)}` : null,
-    bcc && clean(bcc) ? `Bcc: ${clean(bcc)}` : null,
-    `Subject: ${encodeHeader(clean(subject))}`,
-    inReplyTo ? `In-Reply-To: ${clean(inReplyTo)}` : null,
-    inReplyTo ? `References: ${clean([references, inReplyTo].filter(Boolean).join(' '))}` : null,
-    'MIME-Version: 1.0',
-    'Content-Type: text/plain; charset="UTF-8"',
-    'Content-Transfer-Encoding: base64'
-  ].filter(Boolean);
-  const bodyB64 = Buffer.from(String(body || ''), 'utf8').toString('base64').replace(/(.{76})/g, '$1\r\n');
-  const raw = Buffer.from(lines.join('\r\n') + '\r\n\r\n' + bodyB64, 'utf8').toString('base64url');
-  return api(acc, '/messages/send', { method: 'POST', body: JSON.stringify(threadId ? { raw, threadId } : { raw }) });
-}
-
-module.exports = { profile, labels, list, threadSummaries, thread, modify, modifyThread, trashThread, untrashThread, attachment, send, signature };
+module.exports = {
+  profile, labels, list, threadSummaries, thread, modify, modifyThread, trashThread, untrashThread, attachment,
+  send, sendRaw, buildMime, saveDraft, deleteDraft, openDraft, contacts, createLabel, signature
+};

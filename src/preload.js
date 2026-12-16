@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 const call = (channel) => (...args) => ipcRenderer.invoke(channel, ...args);
 
@@ -20,6 +20,21 @@ contextBridge.exposeInMainWorld('glass', {
   untrashThread: call('mail:untrashThread'),
   send: call('mail:send'),
   signature: call('mail:signature'),
+  contacts: call('mail:contacts'),
+  createLabel: call('mail:createLabel'),
+  print: call('mail:print'),
+  mute: call('thread:mute'),
+  pickFiles: call('compose:pickFiles'),
+  addPaths: call('compose:addPaths'),
+  addData: call('compose:addData'),
+  pathForFile: (file) => { try { return webUtils.getPathForFile(file) || ''; } catch { return ''; } },
+  saveDraft: call('draft:save'),
+  deleteDraft: call('draft:delete'),
+  openDraft: call('draft:open'),
+  schedule: call('schedule:add'),
+  scheduled: call('schedule:list'),
+  unschedule: call('schedule:cancel'),
+  onScheduleSent: (fn) => ipcRenderer.on('schedule:sent', (_e, id) => fn(id)),
   saveAttachment: call('mail:saveAttachment'),
   previewAttachment: call('mail:previewAttachment'),
   unsubscribe: call('mail:unsubscribe'),

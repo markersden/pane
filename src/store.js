@@ -103,6 +103,10 @@ module.exports = {
   getSnoozes: () => readSecret('snoozes.bin') || [],
   saveSnoozes: (list) => writeSecret('snoozes.bin', list),
 
+  // Emails waiting to be sent later (the finished message, encrypted).
+  getScheduled: () => readSecret('scheduled.bin') || [],
+  saveScheduled: (list) => writeSecret('scheduled.bin', list),
+
   // Last-seen list pages (headers + snippets only), for instant start-up.
   getCache: () => readSecret('cache.bin') || {},
   saveCache: (c) => writeSecret('cache.bin', c),

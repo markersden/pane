@@ -68,9 +68,10 @@ Your mail only goes between your PC and Google. No servers, no analytics.
 | | |
 | --- | --- |
 | 📥 **All your accounts** | Several Gmail accounts in one inbox, or one at a time. Name them Work, School or Personal and give each an icon. |
-| 🎯 **Get to inbox zero** | Focus mode, snooze, one-click unsubscribe, and undo for send, archive and delete. |
+| ✍️ **Write like in Gmail** | Bold, lists and links, attachments (drag them in), Cc and Bcc, contact suggestions, your Gmail signature, drafts that save as you type, and schedule send. |
+| 🎯 **Get to inbox zero** | Focus mode, snooze, mute, one-click unsubscribe, labels, and undo for send, archive and delete. Tick several emails to handle them at once. |
 | 🔎 **Find things fast** | Search, quick filters (Unread, Starred, Has files, This week) and a command palette. |
-| 📎 **Attachments** | Preview PDFs inside Pane. Copy one-time codes straight from the list. |
+| 📎 **Attachments** | Preview PDFs and pictures inside Pane. Print any email. Copy one-time codes straight from the list. |
 | 🎨 **Make it yours** | 12 glass themes, resizable panels, an icon-only sidebar and adjustable text size. |
 | 🏫 **School and work accounts** | Google Workspace accounts show their whole inbox, the same as Gmail does. |
 | 🛡️ **Private by default** | Tracking images are blocked, emails run without scripts, and sign-ins are encrypted on your PC. |
@@ -98,8 +99,11 @@ Your mail only goes between your PC and Google. No servers, no analytics.
 | Ctrl+K | Search or jump to anything | | U | Mark unread |
 | / | Search mail | | # or Delete | Delete |
 | Shift+F | Quick filters | | I | Move back to Inbox |
+| X | Select an email | | L | Label |
+| Ctrl+A | Select all | | M / ! | Mute / Report spam |
 | Z | Focus mode | | Esc | Close the email |
 | Ctrl+B | Icon-only sidebar | | Ctrl+Enter | Send |
+| Ctrl+P | Print | | Ctrl+K (writing) | Add a link |
 | Ctrl + / − / 0 | Email text size | | ? | Every shortcut |
 
 </details>

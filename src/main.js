@@ -334,7 +334,6 @@ handle('mail:modify', (acc, id, add, remove) => backend().modify(acc, id, add, r
 handle('mail:modifyThread', (acc, id, add, remove) => backend().modifyThread(acc, id, add, remove));
 handle('mail:trashThread', (acc, id) => backend().trashThread(acc, id));
 handle('mail:untrashThread', (acc, id) => backend().untrashThread(acc, id));
-handle('mail:send', (acc, msg) => backend().send(acc, msg));
 handle('mail:signature', (acc) => backend().signature(acc));
 handle('mail:saveAttachment', async ({ account, messageId, attachmentId, filename }) => {
   const safeName = String(filename || 'attachment').replace(/[\\/:*?"<>|]+/g, '_');
@@ -348,12 +347,171 @@ handle('mail:saveAttachment', async ({ account, messageId, attachmentId, filenam
 
 // PDF preview: Pane's own viewer (PDF.js in the window) draws the pages. The bytes go straight to it;
 // nothing is written to disk.
+// Pictures are checked by their first bytes, not their name, before Pane shows them.
+const IMAGE_MAGIC = [
+  ['image/png', (b) => b[0] === 0x89 && b.subarray(1, 4).toString('latin1') === 'PNG'],
+  ['image/jpeg', (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff],
+  ['image/gif', (b) => b.subarray(0, 4).toString('latin1') === 'GIF8'],
+  ['image/webp', (b) => b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP'],
+  ['image/bmp', (b) => b.subarray(0, 2).toString('latin1') === 'BM']
+];
 handle('mail:previewAttachment', async ({ account, messageId, attachmentId, filename }) => {
-  if (!/\.pdf$/i.test(String(filename || ''))) throw new Error('Only PDFs can be previewed.');
+  const name = String(filename || '');
+  const isPdf = /\.pdf$/i.test(name), isImg = /\.(png|jpe?g|gif|webp|bmp)$/i.test(name);
+  if (!isPdf && !isImg) throw new Error('Only PDFs and pictures can be previewed.');
   const buf = await backend().attachment(account, messageId, attachmentId);
-  if (buf.subarray(0, 5).toString('latin1') !== '%PDF-') throw new Error("This file isn't a readable PDF. Save it instead.");
-  return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+  if (isPdf) {
+    if (buf.subarray(0, 5).toString('latin1') !== '%PDF-') throw new Error("This file isn't a readable PDF. Save it instead.");
+    return { kind: 'pdf', data: new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength) };
+  }
+  const hit = IMAGE_MAGIC.find(([, test]) => buf.length > 12 && test(buf));
+  if (!hit) throw new Error("This picture can't be shown. Save it instead.");
+  return { kind: 'image', mimeType: hit[0], data: new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength) };
 });
+
+// ---------- writing: attachments, drafts, scheduled mail ----------
+// Files you attach stay on disk until you send; the window only ever sees an id, name and size.
+const MAX_ATTACH = 25 * 1024 * 1024; // Gmail's limit for one email
+const MIME = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', txt: 'text/plain', csv: 'text/csv',
+  doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xls: 'application/vnd.ms-excel',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', ppt: 'application/vnd.ms-powerpoint',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', zip: 'application/zip', mp3: 'audio/mpeg', mp4: 'video/mp4', html: 'text/html', json: 'application/json' };
+const mimeOf = (name) => MIME[(String(name).split('.').pop() || '').toLowerCase()] || 'application/octet-stream';
+const files = new Map(); // id -> { name, size, mimeType, path } or { ..., data }
+const fileInfo = (id) => { const f = files.get(id); return { id, name: f.name, size: f.size, mimeType: f.mimeType }; };
+function registerPath(p) {
+  const st = fs.statSync(p);
+  if (!st.isFile()) throw new Error(`${path.basename(p)} isn't a file.`);
+  if (st.size > MAX_ATTACH) throw new Error(`${path.basename(p)} is bigger than Gmail's 25 MB limit.`);
+  const id = 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  files.set(id, { name: path.basename(p), size: st.size, mimeType: mimeOf(p), path: p });
+  return fileInfo(id);
+}
+function registerData(name, mimeType, data) {
+  const id = 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  files.set(id, { name, size: data.length, mimeType: mimeType || mimeOf(name), data });
+  return fileInfo(id);
+}
+handle('compose:pickFiles', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Attach files', properties: ['openFile', 'multiSelections'] });
+  if (r.canceled) return [];
+  return r.filePaths.map(registerPath);
+});
+handle('compose:addPaths', (paths) => (paths || []).filter(Boolean).map(registerPath));
+// Pasted pictures (no file on disk).
+handle('compose:addData', (name, mimeType, bytes) => {
+  const data = Buffer.from(bytes || []);
+  if (data.length > MAX_ATTACH) throw new Error(`${name} is bigger than Gmail's 25 MB limit.`);
+  return registerData(String(name || 'pasted.png').slice(0, 120), String(mimeType || ''), data);
+});
+// Attachments of the email you forward come along (Gmail does the same).
+async function resolveAttachments(acc, msg) {
+  const out = [];
+  for (const id of msg.files || []) {
+    const f = files.get(id);
+    if (!f) continue;
+    out.push({ name: f.name, mimeType: f.mimeType, data: f.data || fs.readFileSync(f.path) });
+  }
+  for (const a of msg.fwd || []) out.push({ name: a.filename, mimeType: a.mimeType || mimeOf(a.filename), data: await backend().attachment(acc, a.messageId, a.attachmentId) });
+  const total = out.reduce((n, a) => n + a.data.length, 0);
+  if (total > MAX_ATTACH) throw new Error(`Attachments add up to ${(total / 1048576).toFixed(1)} MB. Gmail allows 25 MB per email.`);
+  const { files: _f, fwd: _w, draftId: _d, ...rest } = msg;
+  return { ...rest, attachments: out };
+}
+handle('mail:send', async (acc, msg) => {
+  const full = await resolveAttachments(acc, msg);
+  const r = await backend().send(acc, full);
+  if (msg.draftId) await backend().deleteDraft(acc, msg.draftId);
+  return r;
+});
+handle('draft:save', async (acc, draftId, msg) => backend().saveDraft(acc, draftId, await resolveAttachments(acc, msg)));
+handle('draft:delete', (acc, draftId) => backend().deleteDraft(acc, draftId));
+handle('draft:open', async (acc, messageId) => {
+  const d = await backend().openDraft(acc, messageId);
+  // Bring its attachments into Pane now: saving the draft again replaces the message they live in.
+  const att = [];
+  for (const a of d.attachments || []) {
+    try { att.push(registerData(a.filename, a.mimeType, await backend().attachment(acc, d.messageId, a.attachmentId))); } catch {}
+  }
+  return { ...d, attachments: att };
+});
+const contactCache = new Map();
+handle('mail:contacts', async (acc) => {
+  const hit = contactCache.get(acc);
+  if (hit && Date.now() - hit.at < 3600_000) return hit.list;
+  const list = await backend().contacts(acc);
+  contactCache.set(acc, { list, at: Date.now() });
+  return list;
+});
+handle('mail:createLabel', (acc, name) => backend().createLabel(acc, name));
+
+// Print: the email goes into a hidden window with scripts off, and Windows' print dialog opens.
+handle('mail:print', async (html) => {
+  const pw = new BrowserWindow({ show: false, ...(win && !win.isDestroyed() ? { parent: win } : {}), webPreferences: { javascript: false, sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  try {
+    await pw.loadURL('data:text/html;charset=utf-8;base64,' + Buffer.from(String(html), 'utf8').toString('base64'));
+    await new Promise((res) => setTimeout(res, 400)); // let pictures finish loading
+    await new Promise((res, rej) => pw.webContents.print({ printBackground: true }, (ok, why) => (ok || why === 'cancelled' ? res() : rej(new Error("Couldn't print: " + why)))));
+  } finally { if (!pw.isDestroyed()) pw.destroy(); }
+  return true;
+});
+
+// Mute: a muted conversation skips the inbox from now on (Pane archives new replies and doesn't notify).
+const muteKey = (acc, threadId) => `${acc}|${threadId}`;
+const mutedSet = () => new Set(store.getSettings().muted || []);
+handle('thread:mute', async (acc, threadId, on) => {
+  const set = mutedSet();
+  if (on) { set.add(muteKey(acc, threadId)); await backend().modifyThread(acc, threadId, [], ['INBOX']); }
+  else set.delete(muteKey(acc, threadId));
+  store.setSettings({ muted: [...set].slice(-2000) });
+  return true;
+});
+
+// Schedule send: Gmail's API can't schedule, so Pane keeps the finished email (encrypted on this PC) and
+// sends it at the time you picked. Pane has to be running then (the tray is enough); if it isn't, the email
+// goes the next time Pane starts.
+let demoScheduled = [];
+const getScheduled = () => (demoMode ? demoScheduled : store.getScheduled());
+const saveScheduled = (list) => { if (demoMode) demoScheduled = list; else store.saveScheduled(list); };
+handle('schedule:add', async (acc, at, msg, draft) => {
+  const full = await resolveAttachments(acc, msg);
+  const entry = {
+    id: 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), account: acc, at,
+    raw: backend().buildMime(full), threadId: msg.threadId || null,
+    to: msg.to, subject: msg.subject || '(no subject)', snippet: String(msg.body || '').replace(/\s+/g, ' ').slice(0, 120),
+    draft, // what you typed, so "Edit" can bring it back
+    files: full.attachments.map((a) => ({ name: a.name, mimeType: a.mimeType, b64: a.data.toString('base64') }))
+  };
+  saveScheduled([...getScheduled(), entry]);
+  if (msg.draftId) await backend().deleteDraft(acc, msg.draftId);
+  return { id: entry.id, at };
+});
+handle('schedule:list', (accounts) => getScheduled().filter((s) => accounts.includes(s.account)).sort((a, b) => a.at - b.at)
+  .map(({ raw, files: f, draft, ...rest }) => ({ ...rest, files: (f || []).length })));
+handle('schedule:cancel', (id) => {
+  const list = getScheduled(), e = list.find((s) => s.id === id);
+  if (!e) throw new Error('This email was already sent.');
+  saveScheduled(list.filter((s) => s.id !== id));
+  return { account: e.account, draft: e.draft, files: (e.files || []).map((f) => registerData(f.name, f.mimeType, Buffer.from(f.b64, 'base64'))) };
+});
+let sendingDue = false;
+async function sendDue() {
+  if (sendingDue) return;
+  sendingDue = true;
+  try {
+    const due = getScheduled().filter((s) => s.at <= Date.now());
+    for (const s of due) {
+      try {
+        await backend().sendRaw(s.account, s.raw, s.threadId);
+        saveScheduled(getScheduled().filter((x) => x.id !== s.id));
+        notify('Scheduled email sent', `${s.subject} → ${s.to}`);
+        if (win) win.webContents.send('schedule:sent', s.id);
+      } catch {} // stays in the list; tried again in 30 seconds
+    }
+  } finally { sendingDue = false; }
+}
+setInterval(sendDue, 30_000);
+app.whenReady().then(() => setTimeout(sendDue, 8000));
 // Older versions opened previews from a temp folder: remove anything left behind.
 try { fs.rmSync(path.join(app.getPath('temp'), 'Pane-preview'), { recursive: true, force: true }); } catch {}
 
@@ -431,7 +589,12 @@ async function poll() {
   let fresh = 0;
   await Promise.all(accs.map(async (a) => {
     try {
-      const { items } = await gmail.list(a.id, { label: 'INBOX', q: 'is:unread', max: 10 });
+      const { items: all } = await gmail.list(a.id, { label: 'INBOX', q: 'is:unread', max: 10 });
+      // Muted conversations: new replies go straight to the archive, quietly.
+      const muted = mutedSet();
+      const quiet = all.filter((m) => muted.has(muteKey(a.id, m.threadId)));
+      for (const m of quiet) gmail.modifyThread(a.id, m.threadId, [], ['INBOX']).catch(() => {});
+      const items = all.filter((m) => !quiet.includes(m));
       const known = seen.get(a.id);
       const news = known ? items.filter((m) => !known.has(m.id)) : [];
       seen.set(a.id, new Set([...(known || []), ...items.map((m) => m.id)]));

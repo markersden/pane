@@ -1,4 +1,4 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -51,7 +51,7 @@
 <!-- PDF viewer -->
 <div id="pdfWrap" class="pdf-wrap" hidden>
   <div class="pdf-bar">
-    <span class="pdf-badge">PDF</span>
+    <span class="pdf-badge" id="pdfBadge">PDF</span>
     <div class="pdf-title"><b class="ell" id="pdfName"></b><span class="muted small" id="pdfInfo"></span></div>
     <div class="pdf-zoom">
       <button id="pdfOut" title="Zoom out (Ctrl −)" aria-label="Zoom out"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button>
@@ -111,6 +111,13 @@
 
   <section class="glass list-panel">
     <div class="list-head">
+      <div class="bulk-bar" id="bulkBar" hidden>
+        <button class="pick-all" id="pickAll" title="Select all" aria-label="Select all"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg></button>
+        <b id="bulkCount">0 selected</b>
+        <span class="spacer"></span>
+        <div class="bulk-actions" id="bulkActions"></div>
+        <button class="icon-btn sm" id="bulkClose" title="Clear selection (Esc)" aria-label="Clear selection"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
       <div class="list-title-row">
         <h1 id="listTitle">Inbox</h1>
         <div class="list-meta">
@@ -171,6 +178,7 @@
       <button class="icon-btn" id="inboxBtn" aria-label="Move to Inbox" title="Move to Inbox (I)" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13l3-8h12l3 8v6H3zM3 13h5l1 2h6l1-2h5M12 3v7M9 7l3 3 3-3"/></svg></button>
       <button class="icon-btn" id="archiveBtn" aria-label="Archive" title="Archive (E)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10h14V9M10 13h4"/></svg></button>
       <button class="icon-btn" id="trashBtn" aria-label="Delete" title="Delete (#)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button>
+      <button class="icon-btn" id="dockMore" aria-label="More" title="Label, mute, spam, print…"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button>
     </div>
   </article>
 </main>
@@ -230,7 +238,7 @@
 <div id="settings" class="glass popover settings-pop" role="dialog" aria-label="Settings" hidden>
   <div class="section-label">Accounts</div>
   <div id="accountsManage" class="accounts-manage"></div>
-  <button class="btn" id="addAccountBtn">+ Add another Gmail account</button>
+  <button class="add-acct" id="addAccountBtn"><span class="add-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span><span class="add-text"><b>Add account</b><span>Gmail, school or work</span></span><svg class="add-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
   <div class="section-label">Background</div>
   <div class="chips" id="wallChips">
   </div>
@@ -254,34 +262,71 @@
 
 <!-- Compose -->
 <div id="composeWrap" class="modal-wrap" hidden>
-  <form id="compose" class="glass compose" aria-label="New message">
-    <div class="compose-head"><span id="composeTitle">New message</span><button type="button" class="icon-btn sm" id="composeClose" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <form id="compose" class="glass compose" aria-label="New message" novalidate>
+    <div class="compose-head"><span id="composeTitle">New message</span><span class="draft-state" id="draftState" aria-live="polite"></span><span class="spacer"></span><button type="button" class="icon-btn sm" id="composeClose" aria-label="Close" title="Close (Esc) · saved to Drafts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
     <div class="field from-field" id="fromRow"><span>From</span>
       <input type="hidden" id="cFrom">
       <button type="button" class="from-btn" id="cFromBtn" aria-haspopup="listbox" aria-expanded="false"></button>
       <div class="from-menu glass" id="cFromMenu" role="listbox" hidden></div>
     </div>
-    <label class="field"><span>To</span><input id="cTo" autocomplete="off" spellcheck="false"><button type="button" class="link-btn" id="ccToggle">Cc</button></label>
-    <label class="field" id="ccRow" hidden><span>Cc</span><input id="cCc" autocomplete="off" spellcheck="false"></label>
+    <div class="addr-block">
+      <label class="field"><span>To</span><input id="cTo" autocomplete="off" spellcheck="false" data-addr><span class="addr-toggles"><button type="button" class="link-btn" id="ccToggle">Cc</button><button type="button" class="link-btn" id="bccToggle">Bcc</button></span></label>
+      <label class="field" id="ccRow" hidden><span>Cc</span><input id="cCc" autocomplete="off" spellcheck="false" data-addr></label>
+      <label class="field" id="bccRow" hidden><span>Bcc</span><input id="cBcc" autocomplete="off" spellcheck="false" data-addr></label>
+      <div class="suggest glass" id="cSuggest" role="listbox" hidden></div>
+    </div>
     <label class="field"><span>Subject</span><input id="cSubject" autocomplete="off"></label>
-    <div class="compose-body">
-      <textarea id="cBody" aria-label="Message"></textarea>
+    <div class="compose-scroll" id="cScroll">
+      <div id="cBody" class="editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Message" data-placeholder="Write your message…" spellcheck="true"></div>
       <div class="sig" id="cSig" hidden>
-        <div class="sig-head"><span>Signature</span><button type="button" class="sig-x" id="cSigRemove" title="Leave the signature off this email" aria-label="Remove signature"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
         <div class="sig-body" id="cSigBody"></div>
+        <button type="button" class="sig-x" id="cSigRemove" title="Leave the signature off this email" aria-label="Remove signature"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
       </div>
-      <button type="button" class="link-btn sig-add" id="cSigAdd" hidden>Add signature</button>
+      <button type="button" class="link-btn sig-add" id="cSigAdd" hidden>+ Add signature</button>
+      <button type="button" class="quote-toggle" id="cQuoteToggle" title="Show the email you're replying to" hidden>•••</button>
+      <div class="quote-view" id="cQuote" hidden></div>
     </div>
+    <div class="files" id="cFiles" hidden></div>
     <p id="composeError" class="error" hidden></p>
-    <div class="compose-foot">
-      <button type="submit" class="btn primary" id="sendBtn">Send</button>
-      <span class="muted small">Ctrl + Enter · you can undo for a few seconds</span>
-      <span class="spacer"></span>
-      <button type="button" class="btn ghost" id="discardBtn">Discard</button>
+    <div class="fmt-bar" id="fmtBar" hidden>
+      <button type="button" data-cmd="bold" title="Bold (Ctrl+B)" aria-label="Bold"><b>B</b></button>
+      <button type="button" data-cmd="italic" title="Italic (Ctrl+I)" aria-label="Italic"><i>I</i></button>
+      <button type="button" data-cmd="underline" title="Underline (Ctrl+U)" aria-label="Underline"><u>U</u></button>
+      <span class="fmt-sep"></span>
+      <button type="button" data-cmd="insertUnorderedList" title="Bulleted list" aria-label="Bulleted list"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg></button>
+      <button type="button" data-cmd="insertOrderedList" title="Numbered list" aria-label="Numbered list"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6h10M10 12h10M10 18h10M4 5l1.5-1V9M3.5 14.5a1.5 1.5 0 013 0c0 1.2-3 2-3 3.5h3"/></svg></button>
+      <span class="fmt-sep"></span>
+      <button type="button" data-cmd="link" title="Link (Ctrl+K)" aria-label="Link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/></svg></button>
+      <button type="button" data-cmd="removeFormat" title="Clear formatting" aria-label="Clear formatting"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h12M12 5l-3 14M4 20L20 4"/></svg></button>
+      <span class="link-box" id="linkBox" hidden><input id="linkUrl" placeholder="Paste a link and press Enter" spellcheck="false" aria-label="Link address"></span>
     </div>
+    <div class="compose-foot">
+      <div class="send-group">
+        <button type="submit" class="btn primary" id="sendBtn">Send</button>
+        <button type="button" class="btn primary send-more" id="schedBtn" aria-label="Schedule send" title="Schedule send" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+      </div>
+      <button type="button" class="icon-btn" id="fmtToggle" title="Formatting" aria-label="Formatting" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20l6-16h2l6 16M8 14h8"/></svg></button>
+      <button type="button" class="icon-btn" id="attachBtn" title="Attach files (or drop them here)" aria-label="Attach files"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11l-8.5 8.5a5 5 0 01-7-7L14 4a3.5 3.5 0 015 5l-8.5 8.5a2 2 0 01-3-3L15 7"/></svg></button>
+      <span class="spacer"></span>
+      <span class="muted small foot-hint">Ctrl + Enter to send</span>
+      <button type="button" class="icon-btn" id="discardBtn" title="Discard draft" aria-label="Discard draft"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button>
+    </div>
+    <div class="glass popover sched-menu" id="schedMenu" role="dialog" aria-label="Schedule send" hidden>
+      <div class="section-label">Schedule send</div>
+      <div id="schedOptions" class="snooze-options"></div>
+      <div class="snooze-custom"><input type="datetime-local" id="schedAt" aria-label="Pick date and time"><button class="btn" type="button" id="schedSet">Schedule</button></div>
+      <p class="muted small sched-note">Pane sends it at that time, so keep Pane open or in the tray.</p>
+    </div>
+    <div class="drop-hint" id="dropHint" hidden><span>Drop files to attach</span></div>
   </form>
 </div>
 
+<!-- Labels -->
+<div id="labelMenu" class="glass popover label-menu" role="dialog" aria-label="Labels" hidden>
+  <div class="section-label" id="labelMenuTitle">Label as</div>
+  <div class="label-opts" id="labelOpts"></div>
+  <form class="label-new" id="labelNew"><input id="labelNewName" placeholder="New label" maxlength="60" autocomplete="off" spellcheck="false" aria-label="New label name"><button class="btn" type="submit">Create</button></form>
+</div>
 <div id="updBar" class="upd-bar glass" role="status" hidden>
   <span class="upd-dot"></span>
   <span class="upd-msg"><b id="updBarTitle">Update ready</b><span class="muted small" id="updBarText"></span></span>

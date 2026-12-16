@@ -50,6 +50,12 @@ const ICONS = {
   sidebar: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/>',
   pencil: '<path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/>',
   download: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  mute: '<path d="M4 9h4l5-4v14l-5-4H4zM17 9l5 6M22 9l-5 6"/>',
+  unmute: '<path d="M4 9h4l5-4v14l-5-4H4zM17 8a6 6 0 010 8"/>',
+  print: '<path d="M7 9V3h10v6M7 17H4v-7h16v7h-3M7 14h10v7H7z"/>',
+  more: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
   // Account icons
   work: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 012-2h2a2 2 0 012 2v2M3 13h18"/>',
   home: '<path d="M4 11l8-7 8 7v9H4zM10 20v-6h4v6"/>',
@@ -70,6 +76,7 @@ const FOLDERS = [
   { id: 'SNOOZED', name: 'Snoozed', icon: 'snooze', count: 'SNOOZED' },
   { id: 'IMPORTANT', name: 'Important', icon: 'important' },
   { id: 'SENT', name: 'Sent', icon: 'sent' },
+  { id: 'SCHEDULED', name: 'Scheduled', icon: 'clock', count: 'SCHEDULED' },
   { id: 'DRAFT', name: 'Drafts', icon: 'draft', count: 'DRAFT' },
   { id: 'ARCHIVED', name: 'Archived', icon: 'archive' },
   { id: 'ALL', name: 'All mail', icon: 'all' },
@@ -95,6 +102,10 @@ const S = {
   remoteOk: new Set(),
   labels: {},            // account -> {user, counts}
   snoozed: 0,
+  scheduledN: 0,
+  schedOpen: null,       // the scheduled email shown in the reader
+  picked: new Set(),     // conversations ticked for bulk actions ("account|threadId")
+  pickAnchor: -1,
   needsAuth: new Set(),
   listErrors: [],
   loadToken: 0,
@@ -249,7 +260,7 @@ async function showApp() {
 // Full number in the wide sidebar; "99+" in the icon-only one (CSS swaps them) so badges stay round.
 const countBadge = (n) => `<span class="count" data-short="${n > 99 ? '99+' : n}" title="${n} unread">${n}</span>`;
 const unreadFor = (id) => (((S.labels[id] || {}).counts || {}).INBOX) || 0;
-const countFor = (key) => (key === 'SNOOZED' ? S.snoozed : viewAccounts().reduce((n, a) => n + ((((S.labels[a] || {}).counts || {})[key]) || 0), 0));
+const countFor = (key) => (key === 'SNOOZED' ? S.snoozed : key === 'SCHEDULED' ? S.scheduledN : viewAccounts().reduce((n, a) => n + ((((S.labels[a] || {}).counts || {})[key]) || 0), 0));
 
 async function loadLabels() {
   const ids = S.accounts.map((a) => a.id);
@@ -260,6 +271,7 @@ async function loadLabels() {
     }
   } catch {}
   try { S.snoozed = (await call('snoozes', viewAccounts())).length; } catch {}
+  try { S.scheduledN = (await call('scheduled', viewAccounts())).length; } catch {}
   renderAccounts();
   renderSidebar();
   renderBanner();
@@ -286,7 +298,8 @@ function renderAccounts() {
 }
 
 function renderSidebar() {
-  $('#folders').innerHTML = FOLDERS.map((f) => {
+  // Like Gmail, Scheduled only shows while something is scheduled.
+  $('#folders').innerHTML = FOLDERS.filter((f) => f.id !== 'SCHEDULED' || S.scheduledN || S.folder === 'SCHEDULED').map((f) => {
     const n = f.count ? countFor(f.count) : 0;
     return `<button class="folder ${S.folder === f.id ? 'on' : ''}" data-folder="${f.id}" title="${esc(f.name)}">
       ${icon(f.icon)}<span class="name">${esc(f.name)}</span>${n ? countBadge(n) : ''}</button>`;
@@ -382,6 +395,7 @@ async function loadList({ append = false, keepSelection = false, silent = false 
   const keepId = keepSelection && S.thread ? `${S.thread.account}|${S.thread.id}` : null;
   const reselect = () => { const id = S.thread ? `${S.thread.account}|${S.thread.id}` : null; S.sel = id ? S.items.findIndex((m) => tkey(m) === id) : -1; };
   const resetReader = () => { if (!keepId) { S.sel = -1; S.thread = null; renderThread(); } };
+  if (!append && !keepSelection) { S.picked.clear(); S.pickAnchor = -1; }
 
   if (S.folder === 'SNOOZED' && !S.search) {
     try {
@@ -391,6 +405,20 @@ async function loadList({ append = false, keepSelection = false, silent = false 
       S.next = null;
       S.snoozed = list.length;
       resetReader(); reselect();
+      renderList(); renderSidebar();
+    } catch (e) { $('#list').innerHTML = `<div class="list-note">${esc(e.message)}</div>`; }
+    return;
+  }
+
+  if (S.folder === 'SCHEDULED' && !S.search) {
+    try {
+      const list = await call('scheduled', accounts);
+      if (token !== S.loadToken) return;
+      S.items = list.map((s) => ({ account: s.account, id: s.id, schedId: s.id, threadId: 'sched:' + s.id, from: '', fromEmail: '', to: s.to, subject: s.subject,
+        snippet: s.snippet, date: s.at, sendAt: s.at, files: s.files, unread: false, starred: false, labelIds: [] }));
+      S.next = null;
+      S.scheduledN = list.length;
+      if (!keepSelection) { S.sel = -1; S.thread = null; renderThread(); }
       renderList(); renderSidebar();
     } catch (e) { $('#list').innerHTML = `<div class="list-note">${esc(e.message)}</div>`; }
     return;
@@ -437,6 +465,8 @@ function emptyNote() {
       <p class="muted">${st > 1 ? `${st}-day streak. Keep it going.` : 'Nothing needs you right now.'}</p></div>`;
   }
   if (S.folder === 'SNOOZED') return '<div class="list-note">Nothing snoozed.<br><span class="small">Press B on an email to bring it back later.</span></div>';
+  if (S.folder === 'SCHEDULED') return '<div class="list-note">Nothing scheduled.<br><span class="small">Use the arrow next to Send to send an email later.</span></div>';
+  if (S.folder === 'DRAFT') return '<div class="list-note">No drafts.<br><span class="small">Pane saves what you write here as you type.</span></div>';
   return '<div class="list-note">Nothing here.</div>';
 }
 
@@ -483,11 +513,13 @@ const outOfInbox = (m) => !m.until && !(m.labelIds || []).includes('INBOX');
 function renderList() {
   const list = $('#list');
   $('#moveAllBtn').hidden = !((S.folder === 'ARCHIVED' || S.search) && S.items.some(outOfInbox));
-  if (!S.items.length) { list.innerHTML = emptyNote(); return; }
-  const showTo = S.folder === 'SENT' || S.folder === 'DRAFT';
+  if (!S.items.length) { list.innerHTML = emptyNote(); renderPicks(); return; }
+  const showTo = S.folder === 'SENT' || S.folder === 'DRAFT' || S.folder === 'SCHEDULED';
   const dots = multi() && S.view === 'all';
-  const grouped = S.folder !== 'SNOOZED';
-  const quick = S.folder !== 'SNOOZED';
+  const grouped = S.folder !== 'SNOOZED' && S.folder !== 'SCHEDULED';
+  const quick = S.folder !== 'SNOOZED' && S.folder !== 'SCHEDULED' && S.folder !== 'DRAFT';
+  const pickable = S.folder !== 'SNOOZED' && S.folder !== 'SCHEDULED';
+  const pickSvg = `<span class="pick-ck">${icon('check')}</span>`;
   const starSvg = `<svg class="star" viewBox="0 0 24 24">${ICONS.star}</svg>`;
   let group = '';
   list.innerHTML = S.items.map((m, i) => {
@@ -496,18 +528,19 @@ function renderList() {
     const code = otpOf(m);
     const q = (kind, ic, title) => `<span class="q" data-quick="${kind}" title="${title}">${icon(ic)}</span>`;
     return `${head}
-    <div class="row ${m.unread ? 'unread' : ''} ${i === S.sel ? 'on' : ''}" data-i="${i}" role="button">
+    <div class="row ${m.unread ? 'unread' : ''} ${i === S.sel ? 'on' : ''} ${S.picked.has(tkey(m)) ? 'picked' : ''}" data-i="${i}" role="button">
       ${dots ? `<span class="acct-bar" style="--c:${accColor(m.account)}" title="${esc(accLabel(m.account))}"></span>` : ''}
-      ${avatarHtml(showTo ? m.to : m.from, showTo ? '' : m.fromEmail)}
+      ${pickable ? `<span class="pick" data-pick title="Select (X)">${avatarHtml(showTo ? m.to : m.from, showTo ? '' : m.fromEmail)}${pickSvg}</span>` : avatarHtml(showTo ? m.to : m.from, showTo ? '' : m.fromEmail)}
       <span class="row-main">
         <span class="row-top"><span class="from ell">${esc(showTo ? 'To: ' + m.to : m.from)}</span>
-          <span class="time">${m.until ? `<span class="until">${icon('snooze')}${esc(fmtSnooze(m.until))}</span>` : `${m.starred ? starSvg : ''}${m.unread ? '<span class="udot"></span>' : ''}${esc(fmtTime(m.date))}`}</span>
+          <span class="time">${m.sendAt ? `<span class="until">${icon('clock')}${esc(fmtSnooze(m.sendAt))}</span>` : m.until ? `<span class="until">${icon('snooze')}${esc(fmtSnooze(m.until))}</span>` : `${m.starred ? starSvg : ''}${m.unread ? '<span class="udot"></span>' : ''}${esc(fmtTime(m.date))}`}</span>
           ${quick ? `<span class="quick">${outOfInbox(m) && S.folder !== 'SENT' && S.folder !== 'DRAFT' ? q('inbox', 'toInbox', 'Move to Inbox') : ''}${S.folder === 'INBOX' ? q('archive', 'all', 'Archive') : ''}${q('snooze', 'snooze', 'Snooze')}${q('read', 'mail', m.unread ? 'Mark as read' : 'Mark as unread')}${q('delete', 'trash', 'Delete')}</span>` : ''}</span>
         <span class="subj ell">${esc(m.subject)}</span>
         <span class="snip-row"><span class="snip ell">${esc(m.snippet)}</span>${code ? `<span class="otp" data-copy="${esc(code)}" title="Copy code">${icon('copy')}${esc(code)}</span>` : ''}</span>
       </span>
     </div>`;
   }).join('') + (S.next ? '<button class="btn more-btn" id="moreBtn">Load more</button>' : '');
+  renderPicks();
 }
 
 async function checkZero() {
@@ -522,11 +555,15 @@ async function checkZero() {
 
 function select(i) {
   if (i < 0 || i >= S.items.length) return;
+  const it = S.items[i];
+  // Drafts open where you write; scheduled emails show when they'll go.
+  if (S.folder === 'DRAFT' && !S.search) return openDraftItem(it);
   S.sel = i;
   $$('#list .row').forEach((r) => r.classList.toggle('on', +r.dataset.i === i));
   const row = $(`#list .row[data-i="${i}"]`);
   if (row) row.scrollIntoView({ block: 'nearest' });
-  return openThread(S.items[i]);
+  if (it.schedId) return showScheduled(it);
+  return openThread(it);
 }
 
 // ---------- reading (with prefetch, so opening feels instant) ----------
@@ -581,17 +618,18 @@ async function openThread(item) {
 // With "hide the reading panel" on, the reader only shows while an email is open (or in Focus mode).
 function updateReaderVisibility() {
   const auto = S.settings.autoHideReader !== false;
-  document.body.classList.toggle('reader-closed', auto && !S.thread && !S.zen);
-  $('#closeReader').hidden = !S.thread || !!S.zen;
+  document.body.classList.toggle('reader-closed', auto && !S.thread && !S.zen && !S.schedOpen);
+  $('#closeReader').hidden = !(S.thread || S.schedOpen) || !!S.zen;
 }
 function closeReader() {
-  if (!S.thread || S.zen) return;
+  if ((!S.thread && !S.schedOpen) || S.zen) return;
   S.thread = null; S.sel = -1; S.threadToken += 1;
   $$('#list .row.on').forEach((r) => r.classList.remove('on'));
   renderThread();
 }
 function renderThread() {
   const t = S.thread;
+  S.schedOpen = null;
   updateReaderVisibility();
   if (!t) {
     $('#readerEmpty').hidden = false;
@@ -627,7 +665,7 @@ function renderThread() {
       const remote = imagesAllowed(m);
       const atts = (m.attachments || []).map((a, ai) => {
         const ext = (a.filename.split('.').pop() || 'file').slice(0, 4);
-        const pdf = /\.pdf$/i.test(a.filename) || a.mimeType === 'application/pdf';
+        const pdf = canPreview(a.filename);
         const body = `<span class="ext">${esc(ext)}</span>
           <span class="att-text"><span class="ell">${esc(a.filename)}</span><span class="muted small">${esc(fmtSize(a.size))}${pdf ? ' · Preview' : ''}</span></span>`;
         if (!pdf) return `<button class="att" data-msg="${i}" data-att="${ai}" title="Save ${esc(a.filename)}">${body}</button>`;
@@ -869,6 +907,239 @@ function quick(kind, i, el) {
   else if (kind === 'read') toggleRead(i);
   else if (kind === 'snooze') openSnoozeMenu(i, el);
 }
+// ---------- spam, mute, print ----------
+async function reportSpam(i = S.sel) {
+  const it = S.items[i]; if (!it) return;
+  const wasInbox = (it.labelIds || ['INBOX']).includes('INBOX');
+  const taken = take(i);
+  afterTake(taken);
+  try {
+    await call('modifyThread', it.account, it.threadId, ['SPAM'], ['INBOX']);
+    scheduleCounts();
+    toast('Reported as spam', { action: 'Undo', onAction: async () => {
+      try { await call('modifyThread', it.account, it.threadId, wasInbox ? ['INBOX'] : [], ['SPAM']); putBack(taken); scheduleCounts(); } catch (e) { toast(e.message); }
+    } });
+  } catch (e) { putBack(taken); toast(e.message); }
+}
+const isMuted = (it) => !!it && (S.settings.muted || []).includes(tkey(it));
+async function muteAt(i = S.sel) {
+  const it = S.items[i]; if (!it || it.schedId) return;
+  const on = !isMuted(it);
+  const wasInbox = (it.labelIds || []).includes('INBOX');
+  const taken = on && S.folder === 'INBOX' && !S.search ? take(i) : null;
+  if (taken) afterTake(taken);
+  const setMuted = (v) => { const set = new Set(S.settings.muted || []); if (v) set.add(tkey(it)); else set.delete(tkey(it)); S.settings.muted = [...set]; };
+  try {
+    await call('mute', it.account, it.threadId, on);
+    setMuted(on);
+    if (on) it.labelIds = (it.labelIds || []).filter((l) => l !== 'INBOX');
+    scheduleCounts();
+    if (!on) { toast('Unmuted'); return; }
+    toast('Muted. New replies will skip your inbox.', { action: 'Undo', onAction: async () => {
+      try {
+        await call('mute', it.account, it.threadId, false);
+        if (wasInbox) { await call('modifyThread', it.account, it.threadId, ['INBOX'], []); it.labelIds = [...(it.labelIds || []), 'INBOX']; }
+        setMuted(false);
+        if (taken) putBack(taken);
+        scheduleCounts();
+      } catch (e) { toast(e.message); }
+    } });
+  } catch (e) { if (taken) putBack(taken); toast(e.message); }
+}
+// Printing: the conversation goes to a hidden window (scripts off) and Windows' print dialog.
+function printThread() {
+  const t = S.thread; if (!t) return;
+  const remote = t.messages.some(imagesAllowed);
+  const msgs = t.messages.map((m) => {
+    const body = m.html ? cleanHtml(m.html, { noRemote: !imagesAllowed(m) }) : `<div class="plain">${linkify(m.text || m.snippet || '')}</div>`;
+    const atts = (m.attachments || []).length ? `<p class="atts">Attachments: ${m.attachments.map((a) => esc(a.filename)).join(', ')}</p>` : '';
+    return `<section><div class="meta"><b>${esc(m.from)}</b> &lt;${esc(m.fromEmail)}&gt;<span class="d">${esc(fmtFull(m.date))}</span><br>To: ${esc(m.toLine || '')}${m.ccLine ? `<br>Cc: ${esc(m.ccLine)}` : ''}</div>${body}${atts}</section>`;
+  }).join('');
+  const subj = t.messages[0].subject || '(no subject)';
+  const html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: ${remote ? 'https:' : ''}; style-src 'unsafe-inline'">
+<title>${esc(subj)}</title><style>
+body{font:13px/1.55 "Segoe UI",Arial,sans-serif;color:#111;margin:28px}
+h1{font-size:20px;margin:0 0 4px}.n{color:#666;margin:0 0 18px;font-size:12px}
+section{border-top:1px solid #ccc;padding:14px 0 18px;break-inside:auto}
+.meta{color:#444;font-size:12px;margin-bottom:12px}.meta .d{float:right;color:#666}
+.plain{white-space:pre-wrap}img{max-width:100%;height:auto}.atts{color:#555;font-size:12px}
+</style></head><body><h1>${esc(subj)}</h1><p class="n">${t.messages.length} message${t.messages.length === 1 ? '' : 's'} · ${esc(accEmail(t.account))}</p>${msgs}</body></html>`;
+  call('print', html).catch((e) => toast(e.message));
+}
+
+// ---------- labels ----------
+const LM = { items: [], acc: null };
+function openLabelMenu(items, anchor) {
+  items = (items || []).filter((m) => m && !m.schedId && !m.until);
+  if (!items.length) return;
+  if (new Set(items.map((m) => m.account)).size > 1) { toast('Pick emails from one account to label them together'); return; }
+  LM.items = items; LM.acc = items[0].account;
+  renderLabelMenu();
+  $('#labelNewName').value = '';
+  const menu = $('#labelMenu'), F = frameRect();
+  menu.hidden = false;
+  const r = anchor ? relRect(anchor) : { left: F.width / 2 - 140, right: F.width / 2 + 140, top: F.height / 2 - 150, bottom: F.height / 2 - 150, width: 280 };
+  const h = menu.offsetHeight;
+  menu.style.left = Math.max(12, Math.min(F.width - 292, r.left + r.width / 2 - 140)) + 'px';
+  menu.style.top = Math.max(12, r.bottom + 8 + h > F.height - 12 ? r.top - h - 8 : r.bottom + 8) + 'px';
+  menu.style.bottom = 'auto';
+  const first = menu.querySelector('.label-opt') || $('#labelNewName');
+  first.focus();
+}
+function hideLabelMenu() { $('#labelMenu').hidden = true; }
+function renderLabelMenu() {
+  const labels = (S.labels[LM.acc] || {}).user || [];
+  $('#labelMenuTitle').textContent = LM.items.length > 1 ? `Label ${LM.items.length} conversations` : 'Label as';
+  $('#labelOpts').innerHTML = labels.length ? labels.map((l) => {
+    const n = LM.items.filter((m) => (m.labelIds || []).includes(l.id)).length;
+    const st = !n ? '' : n === LM.items.length ? 'on' : 'some';
+    return `<button type="button" class="label-opt ${st}" data-label="${esc(l.id)}" role="menuitemcheckbox" aria-checked="${st === 'on' ? 'true' : st ? 'mixed' : 'false'}"><span class="box">${icon('check')}</span><span class="ell">${esc(l.name)}</span></button>`;
+  }).join('') : '<p class="muted small label-empty">No labels yet. Make one below.</p>';
+}
+async function toggleLabel(id) {
+  const items = LM.items, acc = LM.acc;
+  const l = ((S.labels[acc] || {}).user || []).find((x) => x.id === id);
+  const add = !items.every((m) => (m.labelIds || []).includes(id));
+  const failed = await batchRun(items, (m) => call('modifyThread', m.account, m.threadId, add ? [id] : [], add ? [] : [id]));
+  items.forEach((m) => { m.labelIds = add ? [...new Set([...(m.labelIds || []), id])] : (m.labelIds || []).filter((x) => x !== id); });
+  S.threads.clear();
+  if (!$('#labelMenu').hidden && LM.items === items) renderLabelMenu();
+  if (failed) toast(`${failed} couldn't be changed`);
+  else toast(add ? `Added to ${l ? l.name : 'label'}` : `Removed from ${l ? l.name : 'label'}`);
+  if (!add && S.folder === id && !S.search) removeItems(items);
+}
+async function createLabel(name) {
+  name = String(name || '').trim(); if (!name) return;
+  const acc = LM.acc;
+  try {
+    const l = await call('createLabel', acc, name);
+    const L = S.labels[acc] || (S.labels[acc] = { user: [], counts: {} });
+    L.user = [...(L.user || []).filter((x) => x.id !== l.id), l].sort((a, b) => a.name.localeCompare(b.name));
+    renderSidebar();
+    $('#labelNewName').value = '';
+    await toggleLabel(l.id);
+  } catch (e) { toast(/exists|conflict/i.test(e.message) ? `There's already a label called “${name}”` : e.message); }
+}
+
+// ---------- picking several emails ----------
+const pickedItems = () => S.items.filter((m) => S.picked.has(tkey(m)));
+function togglePick(i, range) {
+  const it = S.items[i]; if (!it || it.until || it.schedId) return;
+  if (range && S.pickAnchor >= 0 && S.items[S.pickAnchor]) {
+    const [a, b] = [Math.min(S.pickAnchor, i), Math.max(S.pickAnchor, i)];
+    for (let k = a; k <= b; k++) S.picked.add(tkey(S.items[k]));
+  } else {
+    const k = tkey(it);
+    if (S.picked.has(k)) S.picked.delete(k); else S.picked.add(k);
+    S.pickAnchor = i;
+  }
+  renderPicks();
+}
+function clearPicks() { S.picked.clear(); S.pickAnchor = -1; renderPicks(); }
+function renderPicks() {
+  const keys = new Set(S.items.map(tkey));
+  for (const k of [...S.picked]) if (!keys.has(k)) S.picked.delete(k);
+  const items = pickedItems(), n = items.length;
+  document.body.classList.toggle('picking', n > 0);
+  $$('#list .row').forEach((r) => { const m = S.items[+r.dataset.i]; r.classList.toggle('picked', !!m && S.picked.has(tkey(m))); });
+  $('#bulkBar').hidden = !n;
+  if (!n) return;
+  $('#bulkCount').textContent = `${n} selected`;
+  $('#pickAll').classList.toggle('on', n === S.items.filter((m) => !m.until && !m.schedId).length);
+  const b = (kind, ic, title) => `<button class="icon-btn sm" data-bulk="${kind}" title="${esc(title)}" aria-label="${esc(title)}">${icon(ic)}</button>`;
+  const inbox = S.folder === 'INBOX' && !S.search;
+  const anyUnread = items.some((m) => m.unread);
+  $('#bulkActions').innerHTML = [
+    inbox ? b('archive', 'archive', 'Archive (E)') : '',
+    items.some(outOfInbox) && S.folder !== 'SENT' && S.folder !== 'DRAFT' ? b('inbox', 'toInbox', 'Move to Inbox (I)') : '',
+    b(anyUnread ? 'read' : 'unread', anyUnread ? 'read' : 'mail', anyUnread ? 'Mark as read' : 'Mark as unread (U)'),
+    b('star', 'star', items.every((m) => m.starred) ? 'Remove star' : 'Star (S)'),
+    new Set(items.map((m) => m.account)).size === 1 ? b('label', 'tag', 'Label (L)') : '',
+    S.folder !== 'SPAM' ? b('spam', 'spam', 'Report spam (!)') : '',
+    S.folder !== 'TRASH' ? b('trash', 'trash', 'Delete (#)') : ''
+  ].join('');
+}
+async function batchRun(items, fn) {
+  let failed = 0;
+  for (let k = 0; k < items.length; k += 8) await Promise.all(items.slice(k, k + 8).map((m) => fn(m).catch(() => { failed += 1; })));
+  return failed;
+}
+// Takes conversations out of the list (archive, delete, spam with several picked).
+function removeItems(items) {
+  const gone = new Set(items.map(tkey));
+  const openKey = S.thread ? `${S.thread.account}|${S.thread.id}` : null;
+  S.items = S.items.filter((m) => !gone.has(tkey(m)));
+  if (openKey && gone.has(openKey)) { S.thread = null; S.sel = -1; renderThread(); }
+  else S.sel = openKey ? S.items.findIndex((m) => tkey(m) === openKey) : -1;
+  renderList();
+}
+async function bulk(kind, anchor) {
+  const items = pickedItems(); if (!items.length) return;
+  const n = items.length, what = `${n} conversation${n === 1 ? '' : 's'}`;
+  const refresh = () => { S.threads.clear(); scheduleCounts(); loadList({ keepSelection: true, silent: true }); };
+  const done = (failed, msg, undo) => {
+    if (failed) toast(`${msg}; ${failed} couldn't be changed`);
+    else toast(msg, undo ? { action: 'Undo', onAction: async () => { await batchRun(items, undo); refresh(); } } : {});
+  };
+  if (kind === 'label') { openLabelMenu(items, anchor || $('#bulkBar')); return; }
+  if (kind === 'archive' || kind === 'trash' || kind === 'spam') {
+    const inbox = new Set(items.filter((m) => (m.labelIds || ['INBOX']).includes('INBOX')).map(tkey));
+    clearPicks();
+    if (kind !== 'archive' || S.folder === 'INBOX') removeItems(items);
+    if (kind === 'archive') {
+      const f = await batchRun(items, (m) => call('modifyThread', m.account, m.threadId, [], ['INBOX']));
+      done(f, `Archived ${what}`, (m) => call('modifyThread', m.account, m.threadId, ['INBOX'], []));
+    } else if (kind === 'trash') {
+      const f = await batchRun(items, (m) => call('trashThread', m.account, m.threadId));
+      done(f, `Moved ${what} to Trash`, (m) => call('untrashThread', m.account, m.threadId));
+    } else {
+      const f = await batchRun(items, (m) => call('modifyThread', m.account, m.threadId, ['SPAM'], ['INBOX']));
+      done(f, `Reported ${what} as spam`, (m) => call('modifyThread', m.account, m.threadId, inbox.has(tkey(m)) ? ['INBOX'] : [], ['SPAM']));
+    }
+    scheduleCounts();
+    return;
+  }
+  if (kind === 'inbox') {
+    clearPicks();
+    const leaves = ['ARCHIVED', 'SPAM', 'TRASH'].includes(S.folder) && !S.search;
+    if (leaves) removeItems(items);
+    const f = await batchRun(items, async (m) => {
+      if (S.folder === 'TRASH' || (m.labelIds || []).includes('TRASH')) await call('untrashThread', m.account, m.threadId);
+      await call('modifyThread', m.account, m.threadId, ['INBOX'], ['SPAM']);
+      m.labelIds = [...new Set([...(m.labelIds || []).filter((l) => l !== 'TRASH' && l !== 'SPAM'), 'INBOX'])];
+    });
+    if (!leaves) renderList();
+    done(f, `Moved ${what} to your Inbox`);
+    S.threads.clear(); scheduleCounts();
+    return;
+  }
+  if (kind === 'read' || kind === 'unread') {
+    const unread = kind === 'unread';
+    items.forEach((m) => { m.unread = unread; });
+    renderList();
+    const f = await batchRun(items, (m) => call('modifyThread', m.account, m.threadId, unread ? ['UNREAD'] : [], unread ? [] : ['UNREAD']));
+    done(f, unread ? `Marked ${what} as unread` : `Marked ${what} as read`);
+    S.threads.clear(); scheduleCounts();
+    return;
+  }
+  if (kind === 'star') {
+    const on = !items.every((m) => m.starred);
+    items.forEach((m) => { m.starred = on; });
+    renderList();
+    const f = await batchRun(items, (m) => (on ? call('modify', m.account, m.id, ['STARRED'], []) : call('modifyThread', m.account, m.threadId, [], ['STARRED'])));
+    done(f, on ? `Starred ${what}` : `Removed star from ${what}`);
+    S.threads.clear();
+  }
+}
+function pickAll() {
+  const all = S.items.filter((m) => !m.until && !m.schedId);
+  if (all.length && all.every((m) => S.picked.has(tkey(m)))) S.picked.clear();
+  else all.forEach((m) => S.picked.add(tkey(m)));
+  renderPicks();
+}
+// The label menu's button for the open email: L, the dock's "…" or right-click.
+const labelAnchor = (i) => $(`#list .row[data-i="${i}"]`) || $('#dockMore');
+
 // ---------- PDF viewer (PDF.js, drawn inside Pane) ----------
 let pdfjsLib = null;
 const PDF = { doc: null, loading: null, zoom: 1, fit: 1, pages: [], obs: null, token: 0, mi: -1, ai: -1 };
@@ -878,19 +1149,25 @@ async function loadPdfJs() {
   pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdfjs/pdf.worker.min.mjs', location.href).href;
   return pdfjsLib;
 }
+const IMG_RE = /\.(png|jpe?g|gif|webp|bmp)$/i;
+const canPreview = (name) => /\.pdf$/i.test(name || '') || IMG_RE.test(name || '');
 async function previewAttachment(mi, ai) {
   const m = S.thread.messages[mi], a = m.attachments[ai];
+  if (IMG_RE.test(a.filename)) return previewImage(mi, ai);
   const token = ++PDF.token;
   PDF.mi = mi; PDF.ai = ai;
+  $('#pdfWrap').classList.remove('img-mode');
+  $('#pdfBadge').textContent = 'PDF';
   $('#pdfName').textContent = a.filename;
   $('#pdfInfo').textContent = fmtSize(a.size) + ' · Opening…';
   $('#pdfPages').innerHTML = '<div class="pdf-page loading" style="width:min(820px,90%);aspect-ratio:1/1.3"></div>';
   $('#pdfWrap').hidden = false;
   try {
-    const [lib, bytes] = await Promise.all([
+    const [lib, res] = await Promise.all([
       loadPdfJs(),
       call('previewAttachment', { account: S.thread.account, messageId: m.id, attachmentId: a.attachmentId, filename: a.filename })
     ]);
+    const bytes = res.data;
     if (token !== PDF.token) return;
     const base = new URL('./vendor/pdfjs/', location.href).href;
     const loading = lib.getDocument({
@@ -917,6 +1194,36 @@ async function previewAttachment(mi, ai) {
     if (token !== PDF.token) return;
     $('#pdfInfo').textContent = fmtSize(a.size);
     $('#pdfPages').innerHTML = `<div class="pdf-note">Couldn't open this PDF.<br><span class="small">${esc(e.message || String(e))}</span></div>`;
+  }
+}
+// Pictures open in the same viewer: fitted to the window, click to see full size.
+async function previewImage(mi, ai) {
+  const m = S.thread.messages[mi], a = m.attachments[ai];
+  const token = ++PDF.token;
+  PDF.mi = mi; PDF.ai = ai;
+  $('#pdfWrap').classList.add('img-mode');
+  $('#pdfBadge').textContent = (a.filename.split('.').pop() || 'IMG').toUpperCase().slice(0, 4);
+  $('#pdfName').textContent = a.filename;
+  $('#pdfInfo').textContent = fmtSize(a.size) + ' · Opening…';
+  $('#pdfPages').innerHTML = '<div class="img-loading"></div>';
+  $('#pdfWrap').hidden = false;
+  try {
+    const res = await call('previewAttachment', { account: S.thread.account, messageId: m.id, attachmentId: a.attachmentId, filename: a.filename });
+    if (token !== PDF.token) return;
+    if (PDF.imgUrl) URL.revokeObjectURL(PDF.imgUrl);
+    PDF.imgUrl = URL.createObjectURL(new Blob([res.data], { type: res.mimeType }));
+    const img = new Image();
+    img.className = 'img-view fit';
+    img.alt = a.filename;
+    img.title = 'Click to see full size';
+    img.onload = () => { if (token === PDF.token) $('#pdfInfo').textContent = `${img.naturalWidth} × ${img.naturalHeight} · ${fmtSize(a.size)}`; };
+    img.onclick = () => img.classList.toggle('fit');
+    img.src = PDF.imgUrl;
+    $('#pdfPages').replaceChildren(img);
+  } catch (e) {
+    if (token !== PDF.token) return;
+    $('#pdfInfo').textContent = fmtSize(a.size);
+    $('#pdfPages').innerHTML = `<div class="pdf-note">Couldn't open this picture.<br><span class="small">${esc(e.message || String(e))}</span></div>`;
   }
 }
 function layoutPdf() {
@@ -965,6 +1272,7 @@ function closePdf() {
   PDF.pages = [];
   if (PDF.loading) { PDF.loading.destroy(); PDF.loading = null; }
   PDF.doc = null;
+  if (PDF.imgUrl) { URL.revokeObjectURL(PDF.imgUrl); PDF.imgUrl = null; }
   $('#pdfPages').innerHTML = '';
   $('#pdfWrap').hidden = true;
 }
@@ -1058,37 +1366,43 @@ async function unsubscribe(btn) {
   }
 }
 
-// ---------- compose (with undo send) ----------
+// ---------- compose: formatting, attachments, contacts, drafts, schedule send, undo send ----------
 function plainOf(m) {
   if (m.text) return m.text;
   const doc = new DOMParser().parseFromString(m.html || '', 'text/html');
   return (doc.body && doc.body.textContent || '').replace(/\n{3,}/g, '\n\n').trim();
 }
-const quote = (m) => `\n\nOn ${fmtFull(m.date)}, ${m.from} <${m.fromEmail}> wrote:\n` + plainOf(m).split('\n').map((l) => '> ' + l).join('\n');
+const quote = (m) => `On ${fmtFull(m.date)}, ${m.from} <${m.fromEmail}> wrote:\n` + plainOf(m).split('\n').map((l) => '> ' + l).join('\n');
 const splitAddrs = (s) => String(s || '').split(',').map((x) => x.trim()).filter(Boolean);
 const addrOf = (s) => { const mm = /<([^>]+)>/.exec(s); return (mm ? mm[1] : s).trim().toLowerCase(); };
+const textHtml = (s) => esc(s).replace(/\r?\n/g, '<br>');
 
-// ----- signature -----
-// Gmail signatures are HTML written by the user. Keep formatting, links and images; drop anything that runs.
-function cleanSig(html, forDisplay) {
+// Email HTML we didn't write (signatures, quoted mail, pasted text): keep formatting, links and pictures; drop anything that runs.
+// display: also drop colours and fonts so it reads well on glass. noRemote: drop pictures loaded from the web.
+function cleanHtml(html, { display = false, noRemote = false } = {}) {
   const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
-  doc.querySelectorAll('script,style,iframe,object,embed,form,input,button,link,meta,base,svg,math').forEach((n) => n.remove());
+  doc.querySelectorAll('script,style,iframe,frame,object,embed,form,input,button,textarea,select,link,meta,base,svg,math,template').forEach((n) => n.remove());
   doc.body.querySelectorAll('*').forEach((el) => {
     for (const a of [...el.attributes]) {
       const n = a.name.toLowerCase(), v = a.value.trim();
-      if (n.startsWith('on')) el.removeAttribute(a.name);
+      if (n.startsWith('on') || n === 'srcset' || n === 'formaction' || n === 'contenteditable') el.removeAttribute(a.name);
       else if (n === 'href' && !/^(https?:|mailto:|tel:)/i.test(v)) el.removeAttribute(a.name);
       else if (n === 'src' && !/^(https:|data:image\/)/i.test(v)) el.removeAttribute(a.name);
-      else if (forDisplay && (n === 'style' || n === 'color' || n === 'bgcolor' || n === 'face')) el.removeAttribute(a.name);
+      else if (n === 'style' && /url\s*\(|expression\s*\(/i.test(v)) el.removeAttribute(a.name);
+      else if (display && (n === 'style' || n === 'color' || n === 'bgcolor' || n === 'face' || n === 'class')) el.removeAttribute(a.name);
     }
+    if (el.tagName === 'IMG' && (!el.getAttribute('src') || (noRemote && !/^data:/i.test(el.getAttribute('src'))))) el.remove();
     if (el.tagName === 'A') { el.setAttribute('target', '_blank'); el.setAttribute('rel', 'noopener noreferrer'); }
   });
   return doc.body.innerHTML.trim();
 }
+const cleanSig = (html, display) => cleanHtml(html, { display });
 function sigText(html) {
   const doc = new DOMParser().parseFromString(String(html || '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/(div|p|tr|li|h\d)>/gi, '$&\n'), 'text/html');
   return (doc.body.textContent || '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
+
+// ----- signature (shown the way Gmail shows it: under your text, no box) -----
 const sigs = new Map(); // account -> Promise<html>
 function loadSig(acc) {
   if (!sigs.has(acc)) sigs.set(acc, call('signature', acc).catch(() => { sigs.delete(acc); return ''; }));
@@ -1101,7 +1415,7 @@ async function showSig() {
   if (S.compose !== c || $('#cFrom').value !== acc) return;
   c.sigHtml = html || '';
   const on = !!c.sigHtml && c.sigOn !== false;
-  $('#cSigBody').innerHTML = on ? cleanSig(c.sigHtml, true) : '';
+  $('#cSigBody').innerHTML = on ? cleanHtml(c.sigHtml, { display: true }) : '';
   $('#cSig').hidden = !on;
   $('#cSigAdd').hidden = !c.sigHtml || on;
 }
@@ -1123,7 +1437,7 @@ function bindFrom() {
   $('#cFromMenu').addEventListener('click', (e) => {
     const b = e.target.closest('[data-from]'); if (!b) return;
     $('#cFrom').value = b.dataset.from; renderFrom(); toggleFromMenu(false); $('#cFromBtn').focus();
-    if (S.compose) { S.compose.sigOn = undefined; showSig(); }
+    if (S.compose) { S.compose.sigOn = undefined; showSig(); markDirty(); }
   });
   $('#cFromMenu').addEventListener('keydown', (e) => {
     const opts = [...$$('#cFromMenu .from-opt')], i = opts.indexOf(document.activeElement);
@@ -1131,65 +1445,116 @@ function bindFrom() {
     else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); toggleFromMenu(false); $('#cFromBtn').focus(); }
   });
   document.addEventListener('mousedown', (e) => { if (!$('#cFromMenu').hidden && !e.target.closest('.from-field')) toggleFromMenu(false); });
-  $('#cSigRemove').addEventListener('click', () => { if (S.compose) { S.compose.sigOn = false; showSig(); } });
-  $('#cSigAdd').addEventListener('click', () => { if (S.compose) { S.compose.sigOn = true; showSig(); } });
+  $('#cSigRemove').addEventListener('click', () => { if (S.compose) { S.compose.sigOn = false; showSig(); markDirty(); } });
+  $('#cSigAdd').addEventListener('click', () => { if (S.compose) { S.compose.sigOn = true; showSig(); markDirty(); } });
 }
 
-// Turn the plain message into HTML: your text, then the signature, then the quoted email (as Gmail does).
-const textHtml = (s) => esc(s).replace(/\r?\n/g, '<br>');
-function quoteHtml(rest) {
-  const out = []; let q = [];
-  const flush = () => { if (q.length) { out.push(`<blockquote class="gmail_quote" style="margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex">${textHtml(q.join('\n'))}</blockquote>`); q = []; } };
-  for (const line of rest.replace(/^\s+/, '').split('\n')) {
-    if (/^>/.test(line)) q.push(line.replace(/^> ?/, ''));
-    else { flush(); out.push(textHtml(line) + '<br>'); }
-  }
-  flush();
-  return `<div class="gmail_quote">${out.join('')}</div>`;
+// ----- the message itself -----
+const editor = () => $('#cBody');
+const editorEmpty = () => !editor().innerText.trim() && !editor().querySelector('img');
+function editorText() { return editor().innerText.replace(/ /g, ' ').replace(/\n{3,}/g, '\n\n').replace(/\s+$/, ''); }
+
+function replyQuote(m) {
+  const inner = m.html ? cleanHtml(m.html) : textHtml(plainOf(m));
+  return {
+    html: `<div class="gmail_quote"><div dir="ltr" class="gmail_attr">On ${esc(fmtFull(m.date))}, ${esc(m.from)} &lt;${esc(m.fromEmail)}&gt; wrote:<br></div><blockquote class="gmail_quote" style="margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex">${inner}</blockquote></div>`,
+    text: quote(m)
+  };
 }
-function buildMessage(c, body) {
+function forwardQuote(m) {
+  const lines = [['From', `${m.from} <${m.fromEmail}>`], ['Date', fmtFull(m.date)], ['Subject', m.subject], ['To', m.toLine || '']];
+  if (m.ccLine) lines.push(['Cc', m.ccLine]);
+  const head = '---------- Forwarded message ---------';
+  const inner = m.html ? cleanHtml(m.html) : textHtml(plainOf(m));
+  return {
+    html: `<div class="gmail_quote"><div dir="ltr" class="gmail_attr">${head}<br>${lines.map(([k, v]) => `${k}: ${esc(v)}<br>`).join('')}</div><br>${inner}</div>`,
+    text: `${head}\n${lines.map(([k, v]) => `${k}: ${v}`).join('\n')}\n\n${plainOf(m)}`
+  };
+}
+// What goes out: your text, then the signature, then the quoted email (as Gmail does).
+function buildMessage(c) {
   const sig = c.sigOn !== false && c.sigHtml ? c.sigHtml : '';
-  if (!sig) return { body, html: null };
-  const q = c.quote || '';
-  const split = q && body.endsWith(q) ? body.length - q.length : body.length;
-  const mine = body.slice(0, split).replace(/\s+$/, ''), rest = body.slice(split);
-  const text = mine + '\n\n' + sigText(sig) + (rest ? '\n\n' + rest.replace(/^\s+/, '') : '');
-  const html = `<div dir="ltr">${textHtml(mine)}</div><br><div class="gmail_signature" data-smartmail="gmail_signature">${cleanSig(sig, false)}</div>` + (rest.trim() ? '<br>' + quoteHtml(rest) : '');
-  return { body: text, html };
+  let html = `<div dir="ltr">${c.bodyHtml || ''}</div>`, text = c.bodyText || '';
+  if (sig) { html += `<br><div dir="ltr" class="gmail_signature" data-smartmail="gmail_signature">${cleanHtml(sig)}</div>`; text += '\n\n-- \n' + sigText(sig); }
+  if (c.quoteHtml) { html += '<br>' + c.quoteHtml; text += '\n\n' + (c.quoteText || ''); }
+  return { html, body: text };
 }
+function payloadOf(c) {
+  const b = buildMessage(c);
+  return {
+    to: c.to || '', cc: c.cc || '', bcc: c.bcc || '', subject: c.subject || '', body: b.body, html: b.html,
+    threadId: c.threadId || null, inReplyTo: c.inReplyTo || null, references: c.references || null,
+    files: (c.files || []).map((f) => f.id),
+    fwd: (c.fwd || []).map((a) => ({ messageId: a.messageId, attachmentId: a.attachmentId, filename: a.filename, mimeType: a.mimeType })),
+    draftId: c.draftId || null
+  };
+}
+// Copies what's on screen into the compose object.
+function readCompose() {
+  const c = S.compose; if (!c) return null;
+  c.account = $('#cFrom').value || c.account;
+  c.to = $('#cTo').value; c.cc = $('#cCc').value; c.bcc = $('#cBcc').value; c.subject = $('#cSubject').value;
+  c.bodyHtml = editorEmpty() ? '' : cleanHtml(editor().innerHTML);
+  c.bodyText = editorText();
+  return c;
+}
+const hasContent = (c) => !!((c.to || '').trim() || (c.cc || '').trim() || (c.bcc || '').trim() || (c.subject || '').trim() || (c.bodyText || '').trim() || (c.files || []).length);
+// A copy that can be stored (for schedule send), without anything tied to this window.
+const draftSnapshot = (c) => ({ title: c.title, account: c.account, to: c.to, cc: c.cc, bcc: c.bcc, subject: c.subject, bodyHtml: c.bodyHtml, bodyText: c.bodyText,
+  quoteHtml: c.quoteHtml || '', quoteText: c.quoteText || '', quoteOpen: !!c.quoteOpen, sigOn: c.sigOn, sigHtml: c.sigHtml || '',
+  threadId: c.threadId || null, inReplyTo: c.inReplyTo || null, references: c.references || null });
+
+function setDraftState(t) { $('#draftState').textContent = t || ''; }
+function composeError(msg) { $('#composeError').textContent = msg; $('#composeError').hidden = !msg; }
 
 function fillCompose(c) {
-  if (c.quote === undefined) c.quote = c.body; // the quoted / forwarded part that starts in the box
   S.compose = c;
-  $('#composeTitle').textContent = c.title;
+  c.files = c.files || []; c.fwd = c.fwd || [];
+  c.ver = c.ver || 0; c.savedVer = c.savedVer ?? c.ver;
+  c.sent = false;
+  $('#composeTitle').textContent = c.title || 'New message';
   $('#cFrom').value = c.account;
   renderFrom();
   toggleFromMenu(false);
   $('#fromRow').hidden = !multi();
   $('#cSig').hidden = true; $('#cSigAdd').hidden = true;
   showSig();
-  $('#cTo').value = c.to;
-  $('#cCc').value = c.cc;
-  $('#ccRow').hidden = !c.cc;
-  $('#cSubject').value = c.subject;
-  $('#cBody').value = c.body;
-  $('#composeError').hidden = true;
+  $('#cTo').value = c.to || ''; $('#cCc').value = c.cc || ''; $('#cBcc').value = c.bcc || '';
+  $('#ccRow').hidden = !c.cc; $('#bccRow').hidden = !c.bcc;
+  $('#cSubject').value = c.subject || '';
+  editor().innerHTML = c.bodyHtml || '';
+  $('#cQuote').textContent = c.quoteText || '';
+  $('#cQuote').hidden = !c.quoteText || !c.quoteOpen;
+  $('#cQuoteToggle').hidden = !c.quoteText || !!c.quoteOpen;
+  renderFiles();
+  hideSuggest();
+  $('#schedMenu').hidden = true;
+  $('#linkBox').hidden = true;
+  $('#fmtBar').hidden = !!S.settings.fmtHidden;
+  $('#fmtToggle').setAttribute('aria-pressed', String(!S.settings.fmtHidden));
+  setDraftState(c.draftId ? 'Draft' : '');
+  composeError('');
   $('#sendBtn').disabled = false;
   $('#composeWrap').hidden = false;
+  $('#cScroll').scrollTop = 0;
   if (!c.to) $('#cTo').focus();
-  else { const b = $('#cBody'); b.focus(); b.setSelectionRange(0, 0); b.scrollTop = 0; }
+  else if (!c.subject) $('#cSubject').focus();
+  else { const ed = editor(); ed.focus(); const r = document.createRange(); r.selectNodeContents(ed); r.collapse(!!c.caretEnd ? false : true); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
 }
 
 function openCompose(mode, preset) {
   const m = lastMsg();
   const defaultAcc = S.thread && mode !== 'new' ? S.thread.account : (S.view !== 'all' ? S.view : S.accounts[0].id);
-  let c = { title: 'New message', account: defaultAcc, to: '', cc: '', subject: '', body: '', threadId: null, inReplyTo: null, references: null, ...(preset || {}) };
+  const p = { ...(preset || {}) };
+  if (p.body !== undefined) { p.bodyHtml = textHtml(p.body); delete p.body; }
+  let c = { title: 'New message', account: defaultAcc, to: '', cc: '', bcc: '', subject: '', bodyHtml: '', threadId: null, inReplyTo: null, references: null, ...p };
   if (m && mode !== 'new') {
     const me = accEmail(S.thread.account).toLowerCase();
     const subj = m.subject.replace(/^((re|fwd?|fw):\s*)+/i, '');
     if (mode === 'forward') {
-      c = { ...c, title: 'Forward', subject: 'Fwd: ' + subj,
-        body: `\n\n---------- Forwarded message ----------\nFrom: ${m.from} <${m.fromEmail}>\nDate: ${fmtFull(m.date)}\nSubject: ${m.subject}\nTo: ${m.toLine}\n\n${plainOf(m)}` };
+      const q = forwardQuote(m);
+      c = { ...c, title: 'Forward', subject: 'Fwd: ' + subj, quoteHtml: q.html, quoteText: q.text, quoteOpen: true,
+        fwd: (m.attachments || []).map((a) => ({ messageId: m.id, attachmentId: a.attachmentId, filename: a.filename, mimeType: a.mimeType, size: a.size })) };
     } else {
       const fromMe = addrOf(m.fromEmail) === me;
       const to = fromMe ? m.toLine : (m.replyTo || `${m.from} <${m.fromEmail}>`);
@@ -1198,49 +1563,408 @@ function openCompose(mode, preset) {
         const skip = new Set([me, ...splitAddrs(to).map(addrOf)]);
         cc = [...splitAddrs(m.toLine), ...splitAddrs(m.ccLine)].filter((a) => !skip.has(addrOf(a))).join(', ');
       }
-      c = { ...c, title: mode === 'replyAll' ? 'Reply all' : 'Reply', to, cc, subject: 'Re: ' + subj, body: quote(m),
+      const q = replyQuote(m);
+      c = { ...c, title: mode === 'replyAll' ? 'Reply all' : 'Reply', to, cc, subject: 'Re: ' + subj, quoteHtml: q.html, quoteText: q.text,
         threadId: S.thread.id, inReplyTo: m.messageIdHeader, references: m.references };
     }
   }
   fillCompose(c);
 }
 
-function closeCompose(force) {
-  if (!force && $('#cBody').value.trim() && S.compose && $('#cBody').value !== S.compose.body) {
-    if (!confirm('Discard this message?')) return;
-  }
+// ----- drafts: saved to Gmail's Drafts a moment after you stop typing -----
+function markDirty() {
+  const c = S.compose; if (!c || c.sent) return;
+  c.ver = (c.ver || 0) + 1;
+  clearTimeout(c.saveTimer);
+  c.saveTimer = setTimeout(() => queueDraftSave(c), 2500);
+}
+function queueDraftSave(c) {
+  clearTimeout(c.saveTimer);
+  if (c.sent) return c.chain || Promise.resolve();
+  if (S.compose === c) readCompose();
+  if (!hasContent(c) || c.ver === c.savedVer) return c.chain || Promise.resolve();
+  const ver = c.ver, acc = c.account, msg = payloadOf(c);
+  c.chain = (c.chain || Promise.resolve()).then(async () => {
+    if (c.sent) return;
+    if (c.draftId && c.draftAcc && c.draftAcc !== acc) { call('deleteDraft', c.draftAcc, c.draftId).catch(() => {}); c.draftId = null; }
+    if (S.compose === c) setDraftState('Saving…');
+    try {
+      const r = await call('saveDraft', acc, c.draftId || null, msg);
+      if (c.sent) { call('deleteDraft', acc, r.id).catch(() => {}); if (c.draftId === r.id) c.draftId = null; return; }
+      c.draftId = r.id; c.draftAcc = acc; c.savedVer = Math.max(c.savedVer || 0, ver);
+      if (S.compose === c) setDraftState('Draft saved');
+      if (S.folder === 'DRAFT') loadList({ keepSelection: true, silent: true });
+      scheduleCounts();
+    } catch (e) { if (S.compose === c) setDraftState("Couldn't save draft"); }
+  });
+  return c.chain;
+}
+// Close (X / Esc): keep what you wrote in Drafts.
+async function closeCompose() {
+  const c = S.compose; if (!c) return;
+  readCompose();
+  hideCompose();
+  if (!hasContent(c)) return;
+  if (c.ver !== c.savedVer) await queueDraftSave(c);
+  toast(c.draftId ? 'Saved to Drafts' : "Couldn't save the draft", c.draftId ? { action: 'Open', onAction: () => fillCompose(c) } : {});
+}
+async function discardCompose() {
+  const c = S.compose; if (!c) return;
+  readCompose();
+  hideCompose();
+  c.sent = true;
+  clearTimeout(c.saveTimer);
+  await (c.chain || Promise.resolve());
+  if (c.draftId) { await call('deleteDraft', c.draftAcc || c.account, c.draftId).catch(() => {}); c.draftId = null; scheduleCounts(); if (S.folder === 'DRAFT') loadList({ keepSelection: true, silent: true }); }
+  if (hasContent(c)) toast('Draft discarded', { action: 'Undo', onAction: () => { c.ver = (c.ver || 0) + 1; fillCompose(c); markDirty(); } });
+}
+function hideCompose() {
+  const c = S.compose;
+  if (c) clearTimeout(c.saveTimer);
+  hideSuggest();
+  $('#schedMenu').hidden = true;
   $('#composeWrap').hidden = true;
   S.compose = null;
 }
+async function openDraftItem(it) {
+  try {
+    const d = await call('openDraft', it.account, it.id);
+    const html = d.html ? cleanHtml(d.html) : textHtml(d.text || '');
+    const reply = !!d.inReplyTo;
+    fillCompose({ title: 'Draft', account: it.account, to: d.to, cc: d.cc, bcc: d.bcc, subject: d.subject, bodyHtml: html,
+      files: d.attachments || [], fwd: [], draftId: d.draftId, draftAcc: it.account,
+      threadId: reply ? d.threadId : null, inReplyTo: d.inReplyTo || null, references: d.references || null,
+      // Drafts already hold the signature (Gmail's and Pane's alike).
+      sigOn: /gmail_signature/.test(d.html || '') ? false : undefined, caretEnd: true });
+  } catch (e) { toast(e.message); }
+}
 
+// ----- sending (with undo) -----
+const EMAIL_RE = /^[^@\s<>,;"]+@[^@\s<>,;"]+\.[^@\s<>,;"]+$/;
+function checkCompose(c) {
+  if (!(c.to.trim() || c.cc.trim() || c.bcc.trim())) return 'Add at least one recipient.';
+  const bad = [...splitAddrs(c.to), ...splitAddrs(c.cc), ...splitAddrs(c.bcc)].map(addrOf).find((a) => !EMAIL_RE.test(a));
+  if (bad) return `Check this address: ${bad}`;
+  const size = (c.files || []).reduce((n, f) => n + (f.size || 0), 0) + (c.fwd || []).reduce((n, f) => n + (f.size || 0), 0);
+  if (size > 25 * 1048576) return `Attachments add up to ${fmtSize(size)}. Gmail allows 25 MB per email.`;
+  return '';
+}
 function sendCompose() {
-  const payload = {
-    to: $('#cTo').value, cc: $('#cCc').value, subject: $('#cSubject').value, body: $('#cBody').value,
-    threadId: S.compose.threadId, inReplyTo: S.compose.inReplyTo, references: S.compose.references
-  };
-  if (!payload.to.trim()) { $('#composeError').textContent = 'Add at least one recipient.'; $('#composeError').hidden = false; return; }
-  const account = $('#cFrom').value || S.accounts[0].id;
-  // Undo brings back exactly what you typed (the signature is added again on its own).
-  const snapshot = { ...S.compose, ...payload, account, title: S.compose.title, body: payload.body };
-  const built = buildMessage(S.compose, payload.body);
-  payload.body = built.body;
-  if (built.html) payload.html = built.html;
-  closeCompose(true);
+  const c = readCompose(); if (!c) return;
+  const err = checkCompose(c);
+  if (err) { composeError(err); return; }
+  if (!c.subject.trim() && !confirm('Send this email without a subject?')) return;
+  const account = c.account;
+  c.sent = true; // no more draft saves from this window
+  hideCompose();
   const secs = Math.max(0, S.settings.undoSeconds ?? 6);
   const timer = setTimeout(async () => {
+    await (c.chain || Promise.resolve()); // a draft save in flight finishes first, so the draft can be removed after sending
     try {
-      await call('send', account, payload);
+      await call('send', account, payloadOf(c));
+      c.draftId = null;
       toast('Sent');
-      if (payload.threadId) {
-        S.threads.delete(`${account}|${payload.threadId}`);
+      if (c.threadId) {
+        S.threads.delete(`${account}|${c.threadId}`);
         const it = cur();
-        if (it && S.thread && S.thread.id === payload.threadId) openThread(it);
+        if (it && S.thread && S.thread.id === c.threadId) openThread(it);
       }
+      if (S.folder === 'DRAFT' || S.folder === 'SENT') loadList({ keepSelection: true, silent: true });
+      scheduleCounts();
     } catch (e) {
-      toast("Couldn't send: " + e.message, { action: 'Edit', ms: 10000, onAction: () => fillCompose(snapshot) });
+      toast("Couldn't send: " + e.message, { action: 'Edit', ms: 10000, onAction: () => fillCompose(c) });
     }
   }, secs * 1000);
-  toast('Sending…', { action: 'Undo', ms: secs * 1000, onAction: () => { clearTimeout(timer); fillCompose(snapshot); } });
+  toast('Sending…', { action: 'Undo', ms: secs * 1000, onAction: () => { clearTimeout(timer); fillCompose(c); } });
+}
+
+// ----- schedule send -----
+function schedOptions() {
+  const now = new Date(), day = now.getDay();
+  const at = (d, h) => { const x = new Date(d); x.setHours(h, 0, 0, 0); return +x; };
+  const plus = (n) => { const x = new Date(now); x.setDate(now.getDate() + n); return x; };
+  const opts = [{ label: 'Tomorrow morning', at: at(plus(1), 8) }, { label: 'Tomorrow afternoon', at: at(plus(1), 13) }];
+  const toMon = ((8 - day) % 7) || 7;
+  if (toMon > 1) opts.push({ label: 'Monday morning', at: at(plus(toMon), 8) });
+  return opts;
+}
+function openSchedMenu() {
+  const m = $('#schedMenu');
+  if (!m.hidden) { m.hidden = true; return; }
+  $('#schedOptions').innerHTML = schedOptions().map((o) =>
+    `<button type="button" class="snooze-opt" data-sched="${o.at}"><span>${esc(o.label)}</span><span class="muted small">${esc(fmtSnooze(o.at))}</span></button>`).join('');
+  const d = new Date(Date.now() + 2 * 86400000); d.setHours(9, 0, 0, 0);
+  const pad = (n) => String(n).padStart(2, '0');
+  $('#schedAt').value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T09:00`;
+  m.hidden = false;
+  m.querySelector('.snooze-opt').focus();
+}
+async function scheduleCompose(at) {
+  $('#schedMenu').hidden = true;
+  const c = readCompose(); if (!c) return;
+  if (!(at > Date.now() + 60000)) { composeError('Pick a time at least a minute from now.'); return; }
+  const err = checkCompose(c);
+  if (err) { composeError(err); return; }
+  clearTimeout(c.saveTimer);
+  c.sent = true;
+  $('#sendBtn').disabled = true;
+  await (c.chain || Promise.resolve());
+  try {
+    const r = await call('schedule', c.account, at, payloadOf(c), draftSnapshot(c));
+    if (S.compose === c) hideCompose();
+    loadLabels();
+    if (S.folder === 'SCHEDULED' || S.folder === 'DRAFT') loadList({ keepSelection: true, silent: true });
+    toast(`Scheduled for ${fmtSnooze(at)}`, { action: 'Undo', onAction: () => editScheduled(r.id) });
+  } catch (e) { c.sent = false; $('#sendBtn').disabled = false; composeError(e.message); }
+}
+async function editScheduled(id, { keepAsDraft = false } = {}) {
+  try {
+    const r = await call('unschedule', id);
+    const c = { ...r.draft, files: r.files || [], fwd: [], draftId: null, draftAcc: null, ver: 1, savedVer: 0 };
+    S.schedOpen = null;
+    loadLabels();
+    if (S.folder === 'SCHEDULED') loadList();
+    if (keepAsDraft) {
+      await call('saveDraft', c.account, null, payloadOf(c));
+      toast("Scheduled send cancelled. It's in Drafts now.");
+    } else fillCompose(c);
+  } catch (e) { toast(e.message); if (S.folder === 'SCHEDULED') loadList(); }
+}
+function showScheduled(it) {
+  S.thread = null; S.threadToken += 1;
+  S.schedOpen = it;
+  updateReaderVisibility();
+  $('#readerEmpty').hidden = true;
+  $('#dock').hidden = true;
+  $('#thread').hidden = false;
+  $('#thread').innerHTML = `<h2>${esc(it.subject)}</h2>
+    <div class="sched-card">
+      <div class="sched-when">${icon('clock')}<span>Sends <b>${esc(fmtFull(it.sendAt))}</b></span></div>
+      <p class="muted small">${multi() ? esc(accName(it.account)) + ' → ' : 'To '}${esc(it.to)}${it.files ? ` · ${it.files} attachment${it.files === 1 ? '' : 's'}` : ''}</p>
+      ${it.snippet ? `<p class="sched-snip">${esc(it.snippet)}</p>` : ''}
+      <div class="sched-actions"><button class="btn primary" data-sched-edit="${esc(it.schedId)}">Edit</button><button class="btn" data-sched-cancel="${esc(it.schedId)}">Cancel send</button></div>
+      <p class="muted small">Pane sends it at that time while it's open or in the tray. If Pane is closed then, it goes out as soon as Pane starts.</p>
+    </div>`;
+}
+
+// ----- attachments -----
+function renderFiles() {
+  const c = S.compose; if (!c) return;
+  const all = [...c.files.map((f, i) => ({ key: 'f:' + i, name: f.name, size: f.size })), ...c.fwd.map((a, i) => ({ key: 'w:' + i, name: a.filename, size: a.size }))];
+  const box = $('#cFiles');
+  box.hidden = !all.length;
+  const total = all.reduce((n, f) => n + (f.size || 0), 0);
+  box.innerHTML = all.map((f) => {
+    const ext = (String(f.name).includes('.') ? f.name.split('.').pop() : 'file').slice(0, 4);
+    return `<span class="file-chip" title="${esc(f.name)}"><span class="ext">${esc(ext)}</span><span class="ell">${esc(f.name)}</span><span class="muted small">${esc(fmtSize(f.size || 0))}</span>
+      <button type="button" class="file-x" data-unfile="${f.key}" aria-label="Remove ${esc(f.name)}">${icon('x')}</button></span>`;
+  }).join('') + (total > 25 * 1048576 ? `<span class="file-warn">${esc(fmtSize(total))} in all. Gmail allows 25 MB.</span>` : '');
+}
+async function addFiles(work) {
+  const c = S.compose; if (!c) return;
+  try {
+    const list = await work;
+    if (S.compose !== c || !list || !list.length) return;
+    c.files.push(...list);
+    renderFiles(); markDirty();
+  } catch (e) { toast(e.message, { ms: 6000 }); }
+}
+async function addDroppedFiles(fileList) {
+  const files = [...(fileList || [])];
+  if (!files.length) return;
+  const paths = [], loose = [];
+  files.forEach((f) => { const p = window.glass.pathForFile(f); if (p) paths.push(p); else loose.push(f); });
+  if (paths.length) await addFiles(call('addPaths', paths));
+  for (const f of loose) {
+    if (f.size > 25 * 1048576) { toast(`${f.name || 'This file'} is bigger than Gmail's 25 MB limit.`); continue; }
+    const name = f.name || `pasted-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.${(f.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`;
+    await addFiles(call('addData', name, f.type, new Uint8Array(await f.arrayBuffer())).then((x) => [x]));
+  }
+}
+
+// ----- contact suggestions: people you've written to, and people who wrote to you -----
+const peopleCache = new Map();
+function peopleFor(acc) {
+  if (!peopleCache.has(acc)) peopleCache.set(acc, call('contacts', acc).catch(() => { peopleCache.delete(acc); return []; }));
+  return peopleCache.get(acc);
+}
+const SUG = { input: null, items: [], sel: 0, token: 0 };
+function addrToken(input) {
+  const v = input.value, pos = input.selectionStart ?? v.length;
+  const start = v.lastIndexOf(',', pos - 1) + 1;
+  return { start, end: pos, text: v.slice(start, pos).trim() };
+}
+async function suggest(input) {
+  const q = addrToken(input).text.toLowerCase();
+  if (!q || q.length < 1) { hideSuggest(); return; }
+  const my = ++SUG.token;
+  const accs = [...new Set([$('#cFrom').value, ...S.accounts.map((a) => a.id)])].filter(Boolean);
+  const lists = await Promise.all(accs.map(peopleFor));
+  if (my !== SUG.token || !S.compose) return;
+  const mine = new Set(S.accounts.map((a) => (a.email || '').toLowerCase()));
+  const map = new Map();
+  const add = (p, w) => {
+    if (!p.email || !/@/.test(p.email)) return;
+    const k = p.email.toLowerCase(); if (mine.has(k)) return;
+    const e = map.get(k) || { name: '', email: p.email, score: 0 };
+    if (p.name && p.name !== p.email && !e.name) e.name = String(p.name).replace(/[",<>]/g, '').trim();
+    e.score += w; map.set(k, e);
+  };
+  lists.flat().forEach((p) => add(p, (p.count || 1) * 3 + (p.last > Date.now() - 30 * 86400000 ? 6 : 0)));
+  S.items.forEach((m) => add({ name: m.from, email: m.fromEmail }, 1));
+  const taken = new Set(['#cTo', '#cCc', '#cBcc'].flatMap((s) => splitAddrs($(s).value).map(addrOf)));
+  const starts = (p) => (p.email.toLowerCase().startsWith(q) || p.name.toLowerCase().split(/\s+/).some((w) => w.startsWith(q)) ? 1 : 0);
+  SUG.items = [...map.values()]
+    .filter((p) => !taken.has(p.email.toLowerCase()) && (p.email.toLowerCase().includes(q) || p.name.toLowerCase().includes(q)))
+    .sort((a, b) => (starts(b) - starts(a)) || (b.score - a.score)).slice(0, 6);
+  if (!SUG.items.length) { hideSuggest(); return; }
+  SUG.input = input; SUG.sel = 0;
+  const box = $('#cSuggest'), field = input.closest('.field');
+  box.style.top = (field.offsetTop + field.offsetHeight - 2) + 'px';
+  renderSuggest();
+  box.hidden = false;
+}
+function renderSuggest() {
+  $('#cSuggest').innerHTML = SUG.items.map((p, i) => `<button type="button" class="sug ${i === SUG.sel ? 'on' : ''}" data-sug="${i}" role="option" tabindex="-1">
+    ${avatarHtml(p.name || p.email, p.email, 'sm')}<span class="sug-text"><b class="ell">${esc(p.name || p.email)}</b>${p.name ? `<span class="ell">${esc(p.email)}</span>` : ''}</span></button>`).join('');
+}
+function hideSuggest() { $('#cSuggest').hidden = true; SUG.items = []; SUG.token += 1; }
+function pickSuggest(i) {
+  const p = SUG.items[i], input = SUG.input; if (!p || !input) return;
+  const tk = addrToken(input), v = input.value;
+  const addr = p.name ? `${p.name} <${p.email}>` : p.email;
+  const before = v.slice(0, tk.start).replace(/\s*$/, ''), after = v.slice(tk.end).replace(/^\s*,?\s*/, '');
+  input.value = (before ? before + ' ' : '') + addr + ', ' + after;
+  const caret = input.value.length - after.length;
+  input.setSelectionRange(caret, caret);
+  hideSuggest(); input.focus(); markDirty();
+}
+
+// ----- formatting -----
+let linkRange = null;
+function updateFmtState() {
+  if (!S.compose || $('#fmtBar').hidden) return;
+  ['bold', 'italic', 'underline', 'insertUnorderedList', 'insertOrderedList'].forEach((cmd) => {
+    const b = $(`#fmtBar [data-cmd="${cmd}"]`);
+    let on = false; try { on = document.queryCommandState(cmd); } catch {}
+    if (b) b.classList.toggle('on', on && editor().contains(getSelection().anchorNode));
+  });
+}
+function openLinkBox() {
+  const sel = getSelection();
+  linkRange = sel.rangeCount && editor().contains(sel.anchorNode) ? sel.getRangeAt(0).cloneRange() : null;
+  $('#fmtBar').hidden = false;
+  $('#linkBox').hidden = false;
+  $('#linkUrl').value = '';
+  $('#linkUrl').focus();
+}
+function applyLink() {
+  let url = $('#linkUrl').value.trim();
+  $('#linkBox').hidden = true;
+  editor().focus();
+  const sel = getSelection();
+  sel.removeAllRanges();
+  if (linkRange) sel.addRange(linkRange);
+  else { const r = document.createRange(); r.selectNodeContents(editor()); r.collapse(false); sel.addRange(r); }
+  if (!url) return;
+  if (!/^(https?:|mailto:)/i.test(url)) url = /@/.test(url) && !/\//.test(url) ? 'mailto:' + url : 'https://' + url;
+  if (sel.isCollapsed) document.execCommand('insertHTML', false, `<a href="${esc(url)}">${esc(url.replace(/^mailto:/i, ''))}</a>&nbsp;`);
+  else document.execCommand('createLink', false, url);
+  markDirty();
+}
+
+function bindCompose() {
+  $('#compose').addEventListener('submit', (e) => { e.preventDefault(); sendCompose(); });
+  $('#composeClose').addEventListener('click', () => closeCompose());
+  $('#discardBtn').addEventListener('click', () => discardCompose());
+  $('#ccToggle').addEventListener('click', () => { $('#ccRow').hidden = false; $('#cCc').focus(); });
+  $('#bccToggle').addEventListener('click', () => { $('#bccRow').hidden = false; $('#cBcc').focus(); });
+  $('#compose').addEventListener('input', (e) => { if (!e.target.closest('#linkBox, #schedMenu')) markDirty(); });
+  $('#compose').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); sendCompose(); return; }
+    if (e.key === 'Enter' && e.target.matches('input')) { e.preventDefault(); return; } // Enter in a field never sends
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      if (!$('#cSuggest').hidden) hideSuggest();
+      else if (!$('#schedMenu').hidden) $('#schedMenu').hidden = true;
+      else if (!$('#linkBox').hidden) { $('#linkBox').hidden = true; editor().focus(); }
+      else closeCompose();
+    }
+  });
+  // Addresses: suggestions as you type.
+  $$('#compose [data-addr]').forEach((input) => {
+    input.addEventListener('input', () => suggest(input));
+    input.addEventListener('focus', () => { if (input.value.trim() && !/,\s*$/.test(input.value)) suggest(input); });
+    input.addEventListener('blur', () => setTimeout(() => { if (SUG.input === input && !$('#cSuggest').matches(':hover')) hideSuggest(); }, 120));
+    input.addEventListener('keydown', (e) => {
+      if ($('#cSuggest').hidden || SUG.input !== input) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); SUG.sel = (SUG.sel + (e.key === 'ArrowDown' ? 1 : -1) + SUG.items.length) % SUG.items.length; renderSuggest(); }
+      else if (e.key === 'Enter' || e.key === 'Tab') { if (SUG.items.length) { e.preventDefault(); pickSuggest(SUG.sel); } }
+    });
+  });
+  $('#cSuggest').addEventListener('mousedown', (e) => { e.preventDefault(); const b = e.target.closest('[data-sug]'); if (b) pickSuggest(+b.dataset.sug); });
+  // Formatting bar.
+  $('#fmtToggle').addEventListener('click', () => {
+    const show = $('#fmtBar').hidden;
+    $('#fmtBar').hidden = !show; $('#fmtToggle').setAttribute('aria-pressed', String(show));
+    saveSettings({ fmtHidden: !show }).catch(() => {});
+  });
+  $('#fmtBar').addEventListener('mousedown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
+  $('#fmtBar').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-cmd]'); if (!b) return;
+    if (b.dataset.cmd === 'link') { openLinkBox(); return; }
+    if (!editor().contains(getSelection().anchorNode)) editor().focus();
+    document.execCommand(b.dataset.cmd, false);
+    if (b.dataset.cmd === 'removeFormat') document.execCommand('unlink', false);
+    updateFmtState(); markDirty();
+  });
+  $('#linkUrl').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); applyLink(); } });
+  document.addEventListener('selectionchange', () => { if (S.compose) updateFmtState(); });
+  editor().addEventListener('keydown', (e) => {
+    if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 'k') { e.preventDefault(); openLinkBox(); }
+  });
+  // Pasting a picture attaches it; pasted text keeps its formatting minus anything unsafe.
+  editor().addEventListener('paste', (e) => {
+    const dt = e.clipboardData; if (!dt) return;
+    if (dt.files && dt.files.length) { e.preventDefault(); addDroppedFiles(dt.files); return; }
+    const html = dt.getData('text/html');
+    if (html) { e.preventDefault(); document.execCommand('insertHTML', false, cleanHtml(html, { display: true })); }
+  });
+  // Quoted email.
+  $('#cQuoteToggle').addEventListener('click', () => { if (S.compose) { S.compose.quoteOpen = true; $('#cQuote').hidden = false; $('#cQuoteToggle').hidden = true; } });
+  // Attachments: button, drag and drop.
+  $('#attachBtn').addEventListener('click', () => addFiles(call('pickFiles')));
+  $('#cFiles').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-unfile]'); if (!b || !S.compose) return;
+    const [kind, i] = b.dataset.unfile.split(':');
+    (kind === 'f' ? S.compose.files : S.compose.fwd).splice(+i, 1);
+    renderFiles(); markDirty();
+  });
+  let dragDepth = 0;
+  const form = $('#compose');
+  const hasFiles = (e) => [...(e.dataTransfer && e.dataTransfer.types || [])].includes('Files');
+  form.addEventListener('dragenter', (e) => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth += 1; $('#dropHint').hidden = false; });
+  form.addEventListener('dragover', (e) => { if (hasFiles(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
+  form.addEventListener('dragleave', () => { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) $('#dropHint').hidden = true; });
+  form.addEventListener('drop', (e) => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth = 0; $('#dropHint').hidden = true; addDroppedFiles(e.dataTransfer.files); });
+  // Dropping a file anywhere else must not open it in the window.
+  window.addEventListener('dragover', (e) => e.preventDefault());
+  window.addEventListener('drop', (e) => e.preventDefault());
+  // Schedule send.
+  $('#schedBtn').addEventListener('click', openSchedMenu);
+  $('#schedMenu').addEventListener('click', (e) => { const b = e.target.closest('[data-sched]'); if (b) scheduleCompose(+b.dataset.sched); });
+  $('#schedSet').addEventListener('click', () => scheduleCompose(new Date($('#schedAt').value).getTime()));
+  $('#schedAt').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); scheduleCompose(new Date($('#schedAt').value).getTime()); } });
+  $('#schedMenu').addEventListener('keydown', (e) => {
+    const opts = $$('#schedMenu .snooze-opt'), i = opts.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown') { e.preventDefault(); (opts[i + 1] || opts[0]).focus(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); (opts[i - 1] || opts[opts.length - 1]).focus(); }
+  });
+  document.addEventListener('mousedown', (e) => { if (!$('#schedMenu').hidden && !e.target.closest('#schedMenu, #schedBtn')) $('#schedMenu').hidden = true; });
+  window.glass.onScheduleSent(() => {
+    loadLabels();
+    if (S.folder === 'SCHEDULED' || S.folder === 'SENT') loadList({ keepSelection: true, silent: true });
+  });
 }
 
 // ---------- zen triage: one email at a time, full screen ----------
@@ -1618,6 +2342,24 @@ function showCtx(x, y, head, items) {
 function hideCtx() { $('#ctxMenu').hidden = true; }
 function rowMenu(i) {
   const it = S.items[i]; if (!it) return null;
+  if (it.schedId) return [
+    { label: 'Edit', ic: 'pencil', run: () => editScheduled(it.schedId) },
+    { label: 'Cancel send (keep as draft)', ic: 'x', run: () => editScheduled(it.schedId, { keepAsDraft: true }) }
+  ];
+  if (S.folder === 'DRAFT' && !S.search) return [{ label: 'Open draft', ic: 'pencil', run: () => openDraftItem(it) }];
+  if (S.picked.size > 1 && S.picked.has(tkey(it))) {
+    const n = S.picked.size;
+    return [
+      S.folder === 'INBOX' && !S.search ? { label: `Archive ${n}`, ic: 'archive', key: 'E', run: () => bulk('archive') } : null,
+      { label: `Mark ${n} as read`, ic: 'read', run: () => bulk('read') },
+      { label: `Mark ${n} as unread`, ic: 'mail', run: () => bulk('unread') },
+      { label: 'Label…', ic: 'tag', key: 'L', run: () => bulk('label', $(`#list .row[data-i="${i}"]`)) },
+      S.folder !== 'SPAM' ? { label: `Report ${n} as spam`, ic: 'spam', key: '!', run: () => bulk('spam') } : null,
+      '-',
+      { label: `Delete ${n}`, ic: 'trash', key: '#', danger: true, run: () => bulk('trash') },
+      { label: 'Clear selection', ic: 'x', run: clearPicks }
+    ].filter(Boolean);
+  }
   const snoozedView = S.folder === 'SNOOZED';
   const openFirst = (fn) => async () => { if (S.sel !== i) await select(i); fn(); };
   const items = [
@@ -1634,6 +2376,10 @@ function rowMenu(i) {
   ];
   if (outOfInbox(it) && S.folder !== 'SENT' && S.folder !== 'DRAFT') items.push({ label: 'Move to Inbox', ic: 'toInbox', key: 'I', run: () => moveToInbox(i) });
   else if (!snoozedView && (it.labelIds || ['INBOX']).includes('INBOX')) items.push({ label: 'Archive', ic: 'archive', key: 'E', run: () => archive('Archived', i) });
+  items.push('-', { label: S.picked.has(tkey(it)) ? 'Unselect' : 'Select', ic: 'check', key: 'X', run: () => togglePick(i) });
+  items.push({ label: 'Label…', ic: 'tag', key: 'L', run: () => openLabelMenu([it], $(`#list .row[data-i="${i}"]`)) });
+  items.push({ label: isMuted(it) ? 'Unmute' : 'Mute', ic: isMuted(it) ? 'unmute' : 'mute', key: 'M', run: () => muteAt(i) });
+  if (S.folder !== 'SPAM') items.push({ label: 'Report spam', ic: 'spam', key: '!', run: () => reportSpam(i) });
   const sender = it.fromEmail || '';
   items.push('-');
   if (sender) {
@@ -1654,7 +2400,14 @@ function readerMenu() {
     { label: 'Smaller text', ic: 'zoom', key: 'Ctrl −', run: () => stepZoom(-1) },
     { label: 'Normal text size', ic: 'zoom', key: 'Ctrl 0', run: () => stepZoom(0) },
     '-',
-    { label: 'Copy subject', ic: 'copy', run: () => copyText(S.thread.messages[0].subject || '') }
+    { label: 'Copy subject', ic: 'copy', run: () => copyText(S.thread.messages[0].subject || '') },
+    '-',
+    ...(cur() ? [
+      { label: 'Label…', ic: 'tag', key: 'L', run: () => openLabelMenu([cur()], $('#dockMore')) },
+      { label: isMuted(cur()) ? 'Unmute' : 'Mute', ic: isMuted(cur()) ? 'unmute' : 'mute', key: 'M', run: () => muteAt() },
+      S.folder !== 'SPAM' ? { label: 'Report spam', ic: 'spam', key: '!', run: () => reportSpam() } : null
+    ].filter(Boolean) : []),
+    { label: 'Print', ic: 'print', key: 'Ctrl P', run: printThread }
   ];
 }
 // ---------- account names and icons ----------
@@ -1803,8 +2556,9 @@ function endTour() {
 }
 const HELP = [
   ['Getting around', [['Next / previous email', 'J', 'K'], ['Search your mail', '/'], ['Filter the list', 'Shift', 'F'], ['Search or jump to anything', 'Ctrl', 'K'], ['Switch account', 'Ctrl', '1–9'], ['Collapse / expand sidebar', 'Ctrl', 'B'], ['This sheet', '?']]],
-  ['Reading and writing', [['Reply', 'R'], ['Reply all', 'A'], ['Forward', 'F'], ['New message', 'C'], ['Bigger / smaller text', 'Ctrl', '+ / −'], ['Send (in a message)', 'Ctrl', 'Enter']]],
-  ['Tidying up', [['Archive', 'E'], ['Move back to Inbox', 'I'], ['Snooze', 'B'], ['Star', 'S'], ['Mark unread', 'U'], ['Delete', '#']]],
+  ['Reading and writing', [['Reply', 'R'], ['Reply all', 'A'], ['Forward', 'F'], ['New message', 'C'], ['Bigger / smaller text', 'Ctrl', '+ / −'], ['Send (in a message)', 'Ctrl', 'Enter'], ['Add a link (in a message)', 'Ctrl', 'K'], ['Print', 'Ctrl', 'P']]],
+  ['Tidying up', [['Archive', 'E'], ['Move back to Inbox', 'I'], ['Snooze', 'B'], ['Star', 'S'], ['Mark unread', 'U'], ['Delete', '#'], ['Label', 'L'], ['Mute a conversation', 'M'], ['Report spam', '!']]],
+  ['Several at once', [['Select / unselect', 'X'], ['Select many', 'Ctrl', 'click'], ['Select a range', 'Shift', 'click'], ['Select all', 'Ctrl', 'A'], ['Clear selection', 'Esc']]],
   ['Focus mode', [['Start or stop', 'Z'], ['Keep it, show the next', 'J'], ['Leave', 'Esc']]]
 ];
 function openHelp() {
@@ -1879,7 +2633,7 @@ function bind() {
     if (t.closest('#paletteWrap') && !t.closest('.palette')) { closePalette(); return; }
     const sn = t.closest('[data-snooze]');
     if (sn) { doSnooze(+sn.dataset.snooze); return; }
-    if (!$('#snoozeMenu').hidden && !t.closest('#snoozeMenu') && !t.closest('#snoozeBtn') && !t.closest('[data-quick=snooze]')) $('#snoozeMenu').hidden = true;
+    if (!$('#snoozeMenu').hidden && !t.closest('#snoozeMenu') && !t.closest('#snoozeBtn') && !t.closest('[data-quick=snooze]') && !t.closest('#ctxMenu')) $('#snoozeMenu').hidden = true;
     const cp = t.closest('[data-copy]');
     if (cp) {
       navigator.clipboard.writeText(cp.dataset.copy).then(() => {
@@ -1910,8 +2664,18 @@ function bind() {
     if (ed) { openAccountEdit(ed.dataset.editAcct); return; }
     const f = t.closest('[data-folder]');
     if (f) { if (S.zen) exitZen(); selectFolder(f.dataset.folder, f.dataset.name); return; }
+    const pk = t.closest('[data-pick]');
+    if (pk) { togglePick(+pk.closest('.row').dataset.i, e.shiftKey); return; }
     const row = t.closest('#list .row');
-    if (row) { select(+row.dataset.i); return; }
+    if (row) {
+      if (e.ctrlKey || e.metaKey) { togglePick(+row.dataset.i); return; }
+      if (e.shiftKey && S.pickAnchor >= 0) { togglePick(+row.dataset.i, true); return; }
+      select(+row.dataset.i); return;
+    }
+    const se = t.closest('[data-sched-edit]');
+    if (se) { editScheduled(se.dataset.schedEdit); return; }
+    const sc = t.closest('[data-sched-cancel]');
+    if (sc) { editScheduled(sc.dataset.schedCancel, { keepAsDraft: true }); return; }
     if (t.closest('#moreBtn')) { loadList({ append: true, keepSelection: true }); return; }
     const exp = t.closest('[data-expand]');
     if (exp) { S.thread.messages[+exp.dataset.expand].expanded = true; renderThread(); return; }
@@ -1998,13 +2762,25 @@ function bind() {
     else if (e.key === 'Escape') { e.preventDefault(); closePalette(); }
   });
 
-  $('#compose').addEventListener('submit', (e) => { e.preventDefault(); sendCompose(); });
-  $('#composeClose').addEventListener('click', () => closeCompose());
-  $('#discardBtn').addEventListener('click', () => closeCompose(true));
-  $('#ccToggle').addEventListener('click', () => { $('#ccRow').hidden = false; $('#cCc').focus(); });
-  $('#compose').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); sendCompose(); }
-    if (e.key === 'Escape') { e.preventDefault(); closeCompose(); }
+  bindCompose();
+  // Several emails at once.
+  $('#bulkActions').addEventListener('click', (e) => { const b = e.target.closest('[data-bulk]'); if (b) bulk(b.dataset.bulk, b); });
+  $('#bulkClose').addEventListener('click', clearPicks);
+  $('#pickAll').addEventListener('click', pickAll);
+  // Labels.
+  $('#labelOpts').addEventListener('click', (e) => { const b = e.target.closest('[data-label]'); if (b) toggleLabel(b.dataset.label); });
+  $('#labelNew').addEventListener('submit', (e) => { e.preventDefault(); createLabel($('#labelNewName').value); });
+  $('#labelMenu').addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); hideLabelMenu(); return; }
+    const opts = $$('#labelMenu .label-opt'), i = opts.indexOf(document.activeElement);
+    if (i < 0) return;
+    if (e.key === 'ArrowDown') { e.preventDefault(); (opts[i + 1] || $('#labelNewName')).focus(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); (opts[i - 1] || opts[opts.length - 1]).focus(); }
+  });
+  document.addEventListener('mousedown', (e) => { if (!$('#labelMenu').hidden && !e.target.closest('#labelMenu, #ctxMenu, [data-bulk], #dockMore')) hideLabelMenu(); });
+  $('#dockMore').addEventListener('click', () => {
+    const r = $('#dockMore').getBoundingClientRect(), items = readerMenu();
+    if (items) showCtx(r.right - 240, r.top - 12 - 36 * items.filter((x) => x !== '-').length, '', items);
   });
 
   $('#settingsBtn').addEventListener('click', () => ($('#settings').hidden ? openSettings() : ($('#settings').hidden = true)));
@@ -2083,6 +2859,10 @@ function bind() {
       else if (e.ctrlKey && k === '0') { e.preventDefault(); zoomPdf(0); }
       return;
     }
+    // The compose window handles its own keys (Ctrl+B is bold there).
+    if (!$('#composeWrap').hidden) return;
+    if (!$('#labelMenu').hidden) { if (k === 'Escape') { e.preventDefault(); hideLabelMenu(); } return; }
+    if (e.ctrlKey && k.toLowerCase() === 'p') { e.preventDefault(); if (S.thread) printThread(); return; }
     if (e.ctrlKey && k.toLowerCase() === 'b') { e.preventDefault(); toggleSideMini(); return; }
     if (!$('#ctxMenu').hidden && k === 'Escape') { hideCtx(); return; }
     if (e.ctrlKey && k.toLowerCase() === 'k') { e.preventDefault(); $('#paletteWrap').hidden ? openPalette() : closePalette(); return; }
@@ -2103,10 +2883,12 @@ function bind() {
       if (n === 1) selectView('all'); else if (S.accounts[n - 2]) selectView(S.accounts[n - 2].id);
       return;
     }
-    const typing = e.target && e.target.closest && e.target.closest('input, textarea, select');
+    const typing = e.target && e.target.closest && e.target.closest('input, textarea, select, [contenteditable]');
+    if (!typing && e.ctrlKey && k.toLowerCase() === 'a' && S.items.length && !$('#app').hidden) { e.preventDefault(); pickAll(); return; }
     if (typing || e.ctrlKey || e.altKey || e.metaKey) return;
     if (k === 'Escape') {
-      if (S.zen) exitZen();
+      if (S.picked.size) clearPicks();
+      else if (S.zen) exitZen();
       else if (!$('#settings').hidden) $('#settings').hidden = true;
       else if (!$('#snoozeMenu').hidden) $('#snoozeMenu').hidden = true;
       else closeReader();
@@ -2123,6 +2905,12 @@ function bind() {
     if (k === 'c') { e.preventDefault(); openCompose('new'); return; }
     if (k === '/') { e.preventDefault(); $('#search').focus(); return; }
     if (k === 'F') { e.preventDefault(); toggleFilters(); return; }
+    if (k === 'x' && !S.zen) { e.preventDefault(); if (S.sel >= 0) togglePick(S.sel); return; }
+    // With emails ticked, these act on all of them.
+    if (S.picked.size) {
+      const map = { e: 'archive', '#': 'trash', Delete: 'trash', '!': 'spam', l: 'label', s: 'star', u: 'unread', I: 'read', i: 'inbox' };
+      if (map[k]) { e.preventDefault(); bulk(map[k], map[k] === 'label' ? $('#bulkBar') : undefined); return; }
+    }
     if (!S.thread) return;
     if (k === 'r') { e.preventDefault(); openCompose('reply'); }
     else if (k === 'a') { e.preventDefault(); openCompose('replyAll'); }
@@ -2133,6 +2921,9 @@ function bind() {
     else if (k === '#' || k === 'Delete') trash();
     else if (k === 's') toggleStar();
     else if (k === 'u' && !S.zen) markUnread();
+    else if (k === '!') reportSpam();
+    else if (k === 'm' && !S.zen) muteAt();
+    else if (k === 'l') { e.preventDefault(); openLabelMenu([cur()], labelAnchor(S.sel)); }
   });
 }
 
