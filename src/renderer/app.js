@@ -276,21 +276,23 @@ async function playHello(force) {
   const el = $('#hello');
   if (!el || !el.hidden) return;
   if (!force && (S.settings.greeting === false || !S.settings.tourDone || document.visibilityState !== 'visible')) return;
-  let name = '';
-  try { name = await call('myName'); } catch {}
-  // Give the unread counts a moment to arrive.
-  for (let t = 0; t < 12 && !S.accounts.every((a) => S.labels[a.id]); t++) await new Promise((r) => setTimeout(r, 100));
+  // Cover the window straight away (in the theme's own colours) so the inbox never flashes before the greeting.
+  $('#helloTitle').textContent = ''; $('#helloSub').textContent = '';
+  el.className = 'hello'; el.hidden = false;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  // Your name and the unread counts, but never keep you waiting more than about a second.
+  const name = await Promise.race([call('myName').catch(() => ''), wait(1000).then(() => '')]);
+  for (let t = 0; t < 8 && !S.accounts.every((a) => S.labels[a.id]); t++) await wait(100);
+  if (el.hidden) return;
   const first = firstName(name);
   const n = S.accounts.reduce((sum, a) => sum + unreadFor(a.id), 0);
   const many = S.accounts.length > 1 ? ` · ${S.accounts.length} accounts` : '';
   $('#helloTitle').textContent = helloWord() + (first ? ', ' + first : '');
   $('#helloSub').textContent = n ? `${n} unread${many}` : 'Inbox zero. Nicely done.';
-  el.className = 'hello'; el.hidden = false;
   void el.offsetWidth;
   el.classList.add('t1');
-  helloTimers = [setTimeout(() => el.classList.add('t2'), 700), setTimeout(closeHello, 2400)];
+  helloTimers = [setTimeout(() => el.classList.add('t2'), 600), setTimeout(closeHello, 2300)];
 }
-
 // ---------- accounts + sidebar ----------
 // Full number in the wide sidebar; "99+" in the icon-only one (CSS swaps them) so badges stay round.
 const countBadge = (n) => `<span class="count" data-short="${n > 99 ? '99+' : n}" title="${n} unread">${n}</span>`;
@@ -2757,11 +2759,74 @@ function bind() {
     hoverTimer = setTimeout(() => { const it = S.items[+row.dataset.i]; if (it && !it.until) fetchThread(it).catch(() => {}); }, 120);
   });
 
-  $('#tabs').addEventListener('click', (e) => {
-    const b = e.target.closest('[data-cat]'); if (!b) return;
+  // Tabs: a glass pill slides between them; drag it with the mouse or scroll the wheel over it.
+  const tabsEl = $('#tabs');
+  const thumb = document.createElement('i');
+  thumb.className = 'tab-thumb'; thumb.setAttribute('aria-hidden', 'true');
+  tabsEl.prepend(thumb);
+  const tabBtns = () => [...tabsEl.querySelectorAll('[data-cat]')];
+  const placeThumb = (instant) => {
+    const on = tabsEl.querySelector('[data-cat].on'); if (!on || tabsEl.hidden || !on.offsetWidth) return;
+    if (instant) thumb.style.transition = 'none';
+    thumb.style.width = on.offsetWidth + 'px';
+    thumb.style.transform = `translateX(${on.offsetLeft}px)`;
+    if (instant) { void thumb.offsetWidth; thumb.style.transition = ''; }
+  };
+  const pickTab = (b) => {
+    if (!b) return;
+    const changed = S.category !== b.dataset.cat;
     S.category = b.dataset.cat;
-    $$('#tabs button').forEach((x) => x.classList.toggle('on', x === b));
-    loadList();
+    tabBtns().forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-selected', x === b); });
+    placeThumb(false);
+    if (changed) loadList();
+  };
+  new ResizeObserver(() => placeThumb(true)).observe(tabsEl);
+  new MutationObserver(() => placeThumb(false)).observe(tabsEl, { attributes: true, attributeFilter: ['class'], subtree: true });
+  placeThumb(true);
+  let tabDrag = null, tabDragged = false;
+  tabsEl.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    tabDrag = { x: e.clientX, left: parseFloat((thumb.style.transform.match(/-?[\d.]+/) || [0])[0]), moved: false };
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (!tabDrag) return;
+    const dx = e.clientX - tabDrag.x;
+    if (!tabDrag.moved && Math.abs(dx) < 5) return;
+    if (!tabDrag.moved) { tabDrag.moved = true; tabsEl.classList.add('dragging'); tabsEl.setPointerCapture?.(e.pointerId); thumb.style.transition = 'none'; }
+    const btns = tabBtns(), first = btns[0], last = btns[btns.length - 1];
+    const max = last.offsetLeft + last.offsetWidth - thumb.offsetWidth;
+    const x = Math.max(first.offsetLeft, Math.min(max, tabDrag.left + dx));
+    thumb.style.transform = `translateX(${x}px)`;
+    const mid = x + thumb.offsetWidth / 2;
+    const near = btns.find((b) => mid >= b.offsetLeft && mid < b.offsetLeft + b.offsetWidth) || last;
+    btns.forEach((b) => b.classList.toggle('hot', b === near));
+  });
+  window.addEventListener('pointerup', () => {
+    if (!tabDrag) return;
+    const moved = tabDrag.moved; tabDrag = null;
+    if (!moved) return;
+    tabDragged = true; setTimeout(() => { tabDragged = false; }, 0);
+    tabsEl.classList.remove('dragging'); thumb.style.transition = '';
+    const hot = tabsEl.querySelector('.hot'); tabBtns().forEach((b) => b.classList.remove('hot'));
+    pickTab(hot || tabsEl.querySelector('[data-cat].on'));
+  });
+  tabsEl.addEventListener('click', (e) => {
+    if (tabDragged) return;
+    pickTab(e.target.closest('[data-cat]'));
+  });
+  let wheelAt = 0;
+  tabsEl.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    if (Date.now() - wheelAt < 280) return;
+    const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY; if (!d) return;
+    const btns = tabBtns(), i = btns.findIndex((b) => b.classList.contains('on'));
+    const n = btns[Math.max(0, Math.min(btns.length - 1, i + (d > 0 ? 1 : -1)))];
+    if (n && n !== btns[i]) { wheelAt = Date.now(); pickTab(n); }
+  }, { passive: false });
+  tabsEl.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    const btns = tabBtns(), i = btns.findIndex((b) => b.classList.contains('on'));
+    const n = btns[i + (e.key === 'ArrowRight' ? 1 : -1)]; if (n) { e.preventDefault(); pickTab(n); n.focus(); }
   });
 
   let searchTimer;
