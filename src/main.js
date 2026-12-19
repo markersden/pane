@@ -445,6 +445,19 @@ handle('mail:contacts', async (acc) => {
 });
 handle('mail:createLabel', (acc, name) => backend().createLabel(acc, name));
 
+// Your name for the opening greeting: what you typed in Settings, else the name on your sent mail.
+handle('profile:name', async () => {
+  const typed = String(store.getSettings().userName || '').trim();
+  if (typed) return typed;
+  for (const a of accountList()) {
+    try {
+      const n = await backend().myName(a.id);
+      if (n) { if (!demoMode) store.setSettings({ userName: n }); return n; }
+    } catch {}
+  }
+  return '';
+});
+
 // Print: the email goes into a hidden window with scripts off, and Windows' print dialog opens.
 handle('mail:print', async (html) => {
   const pw = new BrowserWindow({ show: false, ...(win && !win.isDestroyed() ? { parent: win } : {}), webPreferences: { javascript: false, sandbox: true, contextIsolation: true, nodeIntegration: false } });

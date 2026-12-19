@@ -125,6 +125,7 @@ const delay = (v) => new Promise((r) => setTimeout(() => r(v), 120));
 
 module.exports = {
   ACCOUNTS,
+  async myName() { return 'Sam Sample'; },
   async profile(acc) { return { emailAddress: (ACCOUNTS.find((a) => a.id === acc) || {}).email }; },
   async labels(acc) {
     const mine = messages.filter((m) => m.acc === acc);

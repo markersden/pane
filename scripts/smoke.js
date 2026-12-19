@@ -83,6 +83,28 @@ app.whenReady().then(async () => {
     await shot('3a-pdf-preview');
     await js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))"); await wait(200);
     check('Esc closes the PDF viewer', await js("document.querySelector('#pdfWrap').hidden"));
+    // Dragging a divider or resizing the window must not change how the glass looks.
+    const glassLook = () => js("(() => { const g = getComputedStyle(document.querySelector('.sidebar')); return g.backdropFilter + '|' + g.backgroundColor; })()");
+    const restLook = await glassLook();
+    await js("document.body.classList.add('resizing', 'win-resizing')");
+    const dragLook = await glassLook();
+    await js("document.body.classList.remove('resizing', 'win-resizing')");
+    check('glass looks the same while dragging', restLook === dragLook && !restLook.startsWith('none'), restLook + ' vs ' + dragLook);
+    check('sidebar width glides between full and icons', /0\.22s/.test(await js("getComputedStyle(document.querySelector('.sidebar')).transitionDuration")), await js("getComputedStyle(document.querySelector('.sidebar')).transitionDuration"));
+    // Opening greeting: name from your sent mail, unread count, click to skip.
+    check('first name tidied from a college-style name', (await js("[firstName('UDAY PARTAP SINGH 2524230'), firstName('Sam Sample'), firstName('Singh, Uday'), firstName('')]")).join('|') === 'Uday|Sam|Singh|', await js("[firstName('UDAY PARTAP SINGH 2524230'), firstName('Sam Sample'), firstName('Singh, Uday'), firstName('')]"));
+    await js("playHello(true)"); await until("!document.querySelector('#hello').hidden", 4000); await wait(1100);
+    await shot('21-greeting');
+    check('greeting says hello with the first name', /^(Good (morning|afternoon|evening)|Hello), Sam$/.test(await count('#helloTitle')), await count('#helloTitle'));
+    check('greeting shows the unread count and accounts', /\d+ unread · 2 accounts|Inbox zero/.test(await count('#helloSub')), await count('#helloSub'));
+    await js("document.querySelector('#hello').click()"); await wait(700);
+    check('a click skips the greeting', await js("document.querySelector('#hello').hidden"));
+    // A newsletter that sizes itself to the window and has content spilling below it must show in full.
+    await js(`(() => { const f = document.querySelector('#thread iframe[data-frame]'); f._tall = true;
+      f.srcdoc = emailDoc({ html: '<style>html,body{height:100%}.w{height:100%;background:#0a4a6a}</style><div class="w"><table width="100%" style="height:900px"><tr><td>Top</td></tr></table></div><div style="position:relative;top:0;padding:40px">Rules and the last line of the email</div>' }, false, false);
+      f.addEventListener('load', () => fitFrame(f), { once: true }); })()`);
+    await until("document.querySelector('#thread iframe[data-frame]').offsetHeight > 950", 4000);
+    check('a newsletter sized to the window shows in full', (await js("document.querySelector('#thread iframe[data-frame]').offsetHeight")) > 950, await js("document.querySelector('#thread iframe[data-frame]').offsetHeight"));
     // Quick filters
     const rowsAll = await js("document.querySelectorAll('#list .row').length");
     await js("document.querySelector('#filterBtn').click()");

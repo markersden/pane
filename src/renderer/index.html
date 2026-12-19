@@ -209,6 +209,9 @@
 <!-- Right-click menu for emails -->
 <div id="ctxMenu" class="glass ctx-menu" role="menu" hidden></div>
 
+<!-- Opening greeting -->
+<div id="hello" class="hello" hidden aria-live="polite"><div class="hello-in"><div id="helloTitle" class="hello-title"></div><div id="helloSub" class="hello-sub"></div></div></div>
+
 <!-- First-run tour -->
 <div id="tour" class="tour" hidden>
   <div class="tour-spot" id="tourSpot"></div>
@@ -247,6 +250,9 @@
   <label class="toggle"><input type="checkbox" id="optImages"><span>Always load remote images</span></label>
   <label class="toggle"><input type="checkbox" id="optLogos"><span>Show company logos for senders</span></label>
   <label class="toggle"><input type="checkbox" id="optAutoHide"><span>Hide the reading panel until an email is open</span></label>
+  <div class="section-label">Opening</div>
+  <label class="toggle"><input type="checkbox" id="optHello"><span>Greet me when Pane opens</span></label>
+  <label class="name-field"><span>Your name</span><input id="optName" autocomplete="off" spellcheck="false" placeholder="Found from your sent mail"></label>
   <div class="section-label">Daily use</div>
   <label class="toggle"><input type="checkbox" id="optNotify"><span>New-mail notifications</span></label>
   <label class="toggle"><input type="checkbox" id="optTray"><span>Keep running in the tray when closed</span></label>

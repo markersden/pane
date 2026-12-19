@@ -85,6 +85,16 @@ function parseAddress(v) {
 // ---------- profile, labels, counts ----------
 const profile = (acc) => api(acc, '/profile');
 
+// Gmail doesn't hand out your display name to a mail app, but it's on the "From" line of what you've sent.
+async function myName(acc) {
+  const l = await api(acc, '/messages' + qs({ labelIds: 'SENT', maxResults: 1 }));
+  const id = ((l.messages || [])[0] || {}).id;
+  if (!id) return '';
+  const m = await api(acc, `/messages/${id}` + qs({ format: 'metadata', metadataHeaders: 'From' }));
+  const from = parseAddress(header(m.payload.headers, 'From'));
+  return from.name && !from.name.includes('@') ? from.name : '';
+}
+
 async function labels(acc) {
   const [{ labels: all = [] }, ...sys] = await Promise.all([
     api(acc, '/labels'),
@@ -428,5 +438,5 @@ async function signature(acc) {
 
 module.exports = {
   profile, labels, list, threadSummaries, thread, modify, modifyThread, trashThread, untrashThread, attachment,
-  send, sendRaw, buildMime, saveDraft, deleteDraft, openDraft, contacts, createLabel, signature
+  send, sendRaw, buildMime, saveDraft, deleteDraft, openDraft, contacts, createLabel, signature, myName
 };

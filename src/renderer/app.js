@@ -249,11 +249,46 @@ async function showApp() {
   // The list (from cache) and the labels load side by side, so mail shows up straight away.
   selectFolder('INBOX');
   loadLabels();
+  if (!S.helloDone) { S.helloDone = true; playHello(); }
   // First time in: a short tour of where things are.
   if (!S.settings.tourDone && tourIdx < 0) setTimeout(() => { if ($('#app').hidden === false && tourIdx < 0) startTour(); }, 700);
   if (!S.demo && S.accounts.some((a) => !a.email)) {
     try { S.accounts = await call('fillAccounts'); renderAccounts(); } catch {}
   }
+}
+
+// ---------- opening greeting ----------
+let helloTimers = [];
+const helloWord = () => { const h = new Date().getHours(); return h < 5 ? 'Hello' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : h < 22 ? 'Good evening' : 'Hello'; };
+// "UDAY PARTAP SINGH 2524230" on a college mail account becomes "Uday".
+const firstName = (full) => {
+  const w = String(full || '').replace(/,.*$/, '').trim().split(/\s+/).find((x) => /[a-z]/i.test(x)) || '';
+  return w.length > 1 && w === w.toUpperCase() ? w[0] + w.slice(1).toLowerCase() : w;
+};
+function closeHello() {
+  const el = $('#hello');
+  if (!el || el.hidden) return;
+  helloTimers.forEach(clearTimeout); helloTimers = [];
+  el.classList.add('out');
+  setTimeout(() => { el.hidden = true; el.classList.remove('out', 't1', 't2'); }, 450);
+}
+async function playHello(force) {
+  const el = $('#hello');
+  if (!el || !el.hidden) return;
+  if (!force && (S.settings.greeting === false || !S.settings.tourDone || document.visibilityState !== 'visible')) return;
+  let name = '';
+  try { name = await call('myName'); } catch {}
+  // Give the unread counts a moment to arrive.
+  for (let t = 0; t < 12 && !S.accounts.every((a) => S.labels[a.id]); t++) await new Promise((r) => setTimeout(r, 100));
+  const first = firstName(name);
+  const n = S.accounts.reduce((sum, a) => sum + unreadFor(a.id), 0);
+  const many = S.accounts.length > 1 ? ` · ${S.accounts.length} accounts` : '';
+  $('#helloTitle').textContent = helloWord() + (first ? ', ' + first : '');
+  $('#helloSub').textContent = n ? `${n} unread${many}` : 'Inbox zero. Nicely done.';
+  el.className = 'hello'; el.hidden = false;
+  void el.offsetWidth;
+  el.classList.add('t1');
+  helloTimers = [setTimeout(() => el.classList.add('t2'), 700), setTimeout(closeHello, 2400)];
 }
 
 // ---------- accounts + sidebar ----------
@@ -528,7 +563,7 @@ function renderList() {
     const code = otpOf(m);
     const q = (kind, ic, title) => `<span class="q" data-quick="${kind}" title="${title}">${icon(ic)}</span>`;
     return `${head}
-    <div class="row ${m.unread ? 'unread' : ''} ${i === S.sel ? 'on' : ''} ${S.picked.has(tkey(m)) ? 'picked' : ''}" data-i="${i}" role="button">
+    <div class="row ${m.unread ? 'unread' : ''} ${i === S.sel ? 'on' : ''} ${S.picked.has(tkey(m)) ? 'picked' : ''}" data-i="${i}" style="--c:${accColor(m.account)}" role="button">
       ${dots ? `<span class="acct-bar" style="--c:${accColor(m.account)}" title="${esc(accLabel(m.account))}"></span>` : ''}
       ${pickable ? `<span class="pick" data-pick title="Select (X)">${avatarHtml(showTo ? m.to : m.from, showTo ? '' : m.fromEmail)}${pickSvg}</span>` : avatarHtml(showTo ? m.to : m.from, showTo ? '' : m.fromEmail)}
       <span class="row-main">
@@ -703,6 +738,7 @@ function emailDoc(m, remote, dark) {
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><base target="_blank">
 <style>
 html,body{margin:0}
+html,body{height:auto!important;min-height:0!important;max-height:none!important}
 body{font:14px/1.7 "Segoe UI Variable Text","Segoe UI",sans-serif;overflow:hidden;word-wrap:break-word;${plain ? 'color:rgba(255,255,255,.88);background:transparent;' : 'color:#1a1a1a;background:#fff;'}}
 .plain{white-space:pre-wrap}
 ${plain ? 'a{color:#cfe0ff}' : ''}
@@ -742,7 +778,19 @@ function fitFrame(f) {
     queued = false;
     try {
       const d = doc(); if (!d || !d.body) return;
-      const h = Math.ceil(d.documentElement.getBoundingClientRect().height * (z !== 1 && !zoomScalesRect ? z : 1));
+      // Newsletters often size themselves to the window (height:100%, fixed heights, overflowing tables), so
+      // take the tallest of the page box and everything that spills out of it.
+      const root = d.documentElement;
+      let h = Math.ceil(root.getBoundingClientRect().height * (z !== 1 && !zoomScalesRect ? z : 1));
+      if (z === 1) {
+        // scrollHeight is never less than the frame itself, so measure it with the frame collapsed
+        // (in one go, nothing is drawn in between), keeping the reader's scroll position.
+        const sc = f.closest('#thread'), top = sc ? sc.scrollTop : 0, was = f.style.height;
+        f.style.height = '1px';
+        h = Math.max(h, root.scrollHeight, d.body.scrollHeight);
+        f.style.height = was;
+        if (sc) sc.scrollTop = top;
+      }
       if (Math.abs(h - lastH) > 2) { lastH = h; f.style.height = h + 'px'; }
     } catch {}
   };
@@ -2147,6 +2195,8 @@ function openSettings() {
   $('#optDarken').checked = !!S.settings.darkenEmails;
   $('#optImages').checked = !!S.settings.loadRemoteImages;
   $('#optLogos').checked = S.settings.senderLogos !== false;
+  $('#optHello').checked = S.settings.greeting !== false;
+  $('#optName').value = S.settings.userName || '';
   $('#optAutoHide').checked = S.settings.autoHideReader !== false;
   $('#optNotify').checked = !!S.settings.notifications;
   $('#optTray').checked = !!S.settings.closeToTray;
@@ -2264,7 +2314,11 @@ function bindSplits() {
         const w = startW + lastX - x0;
         if (which === 'side') {
           const m = w < 140;
-          if (m !== mini) { mini = m; document.body.classList.toggle('side-mini', mini); }
+          if (m !== mini) {
+            mini = m;
+            const sb = $('.sidebar'); sb.classList.add('snap'); setTimeout(() => sb.classList.remove('snap'), 260);
+            document.body.classList.toggle('side-mini', mini);
+          }
           if (mini) return;
         }
         const px = Math.round(Math.max(min, Math.min(max, w)));
@@ -2790,6 +2844,11 @@ function bind() {
   $('#optImages').addEventListener('change', async (e) => { await saveSettings({ loadRemoteImages: e.target.checked }); renderThread(); });
   $('#optNotify').addEventListener('change', (e) => saveSettings({ notifications: e.target.checked }));
   $('#optLogos').addEventListener('change', async (e) => { await saveSettings({ senderLogos: e.target.checked }); renderList(); renderThread(); });
+  $('#optHello').addEventListener('change', (e) => saveSettings({ greeting: e.target.checked }));
+  $('#optName').addEventListener('change', (e) => saveSettings({ userName: e.target.value.trim() }));
+  $('#optName').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') e.target.blur(); });
+  $('#hello').addEventListener('click', closeHello);
+  document.addEventListener('keydown', (e) => { if (!$('#hello').hidden) { closeHello(); e.stopPropagation(); } }, true);
   $('#optAutoHide').addEventListener('change', async (e) => { await saveSettings({ autoHideReader: e.target.checked }); updateReaderVisibility(); });
   $('#closeReader').addEventListener('click', closeReader);
   $('#sideToggle').addEventListener('click', toggleSideMini);

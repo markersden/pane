@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('glass', {
   send: call('mail:send'),
   signature: call('mail:signature'),
   contacts: call('mail:contacts'),
+  myName: call('profile:name'),
   createLabel: call('mail:createLabel'),
   print: call('mail:print'),
   mute: call('thread:mute'),

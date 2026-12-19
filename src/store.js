@@ -39,6 +39,8 @@ const DEFAULT_SETTINGS = {
   loadRemoteImages: false,
   trustedSenders: [],
   senderLogos: true,
+  greeting: true,
+  userName: '',
   notifications: true,
   closeToTray: true,
   startWithWindows: false,
