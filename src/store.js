@@ -41,6 +41,9 @@ const DEFAULT_SETTINGS = {
   senderLogos: true,
   greeting: true,
   userName: '',
+  accent: '',
+  glass: 50,
+  helloStyle: 'classic',
   notifications: true,
   closeToTray: true,
   startWithWindows: false,
@@ -104,6 +107,10 @@ module.exports = {
   // Snoozed conversations: [{ account, threadId, until, subject, from, snippet, date }]
   getSnoozes: () => readSecret('snoozes.bin') || [],
   saveSnoozes: (list) => writeSecret('snoozes.bin', list),
+
+  // Reminders: [{ account, threadId, due, setAt, from, fromEmail, subject, snippet, date }] woken only if nobody replied.
+  getReminders: () => readSecret('reminders.bin') || [],
+  saveReminders: (list) => writeSecret('reminders.bin', list),
 
   // Emails waiting to be sent later (the finished message, encrypted).
   getScheduled: () => readSecret('scheduled.bin') || [],

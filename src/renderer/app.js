@@ -196,9 +196,40 @@ function applyWallpaper(name) {
   }
   $$('#wallChips button').forEach((b) => b.classList.toggle('on', b.dataset.w === name));
 }
+// Accent colour and glass strength tint the glass surfaces, selected states, toggles and unread dots.
+const ACCENTS = [['Blue', '#6ea8ff'], ['Violet', '#a493ff'], ['Rose', '#ff7aa8'], ['Amber', '#ffb35c'], ['Green', '#5fd08f'], ['Teal', '#4fd1c5']];
+function applyLook() {
+  const st = document.documentElement.style;
+  const g = Math.max(0, Math.min(100, Number(S.settings.glass ?? 50)));
+  const hex = /^#[0-9a-f]{6}$/i.test(S.settings.accent || '') ? S.settings.accent : '';
+  const strong = (0.06 + g * 0.0012).toFixed(3);
+  st.setProperty('--glass', `rgba(255,255,255,${(0.015 + g * 0.001).toFixed(3)})`);
+  st.setProperty('--blur', `${Math.round(10 + g * 0.6)}px`);
+  if (hex) {
+    st.setProperty('--glass-strong', `color-mix(in srgb, ${hex} 26%, rgba(255,255,255,${strong}))`);
+    st.setProperty('--accent-on', hex);
+    st.setProperty('--accent-link', `color-mix(in srgb, ${hex} 55%, #fff)`);
+  } else {
+    st.setProperty('--glass-strong', `rgba(255,255,255,${strong})`);
+    st.removeProperty('--accent-on'); st.removeProperty('--accent-link');
+  }
+  const box = $('#accents');
+  if (!box) return;
+  if (!box.children.length) {
+    box.innerHTML = '<button class="none" data-accent="" title="Default silver" aria-label="Default silver"></button>'
+      + ACCENTS.map(([n, c]) => `<button data-accent="${c}" title="${n}" aria-label="${n}" style="--sw:${c}"></button>`).join('')
+      + '<input type="color" id="accentCustom" title="Pick any colour" aria-label="Custom colour" value="#6ea8ff">';
+  }
+  const preset = ACCENTS.some(([, c]) => c.toLowerCase() === hex.toLowerCase());
+  $$('#accents button').forEach((b) => b.classList.toggle('on', b.dataset.accent.toLowerCase() === hex.toLowerCase()));
+  const custom = $('#accentCustom');
+  custom.classList.toggle('on', !!hex && !preset);
+  if (hex && !preset) { custom.value = hex.toLowerCase(); custom.style.setProperty('--custom', hex); }
+}
 async function saveSettings(patch) {
   S.settings = await call('setSettings', patch);
   applyWallpaper(S.settings.wallpaper);
+  applyLook();
 }
 
 // ---------- taskbar badge + tray icon (drawn here, shown by Windows) ----------
@@ -278,7 +309,8 @@ async function playHello(force) {
   if (!force && (S.settings.greeting === false || !S.settings.tourDone || document.visibilityState !== 'visible')) return;
   // Cover the window straight away (in the theme's own colours) so the inbox never flashes before the greeting.
   $('#helloTitle').textContent = ''; $('#helloSub').textContent = '';
-  el.className = 'hello'; el.hidden = false;
+  const style = ['classic', 'snap', 'glow', 'type'].includes(S.settings.helloStyle) ? S.settings.helloStyle : 'classic';
+  el.className = 'hello s-' + style; el.hidden = false;
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   // Your name and the unread counts, but never keep you waiting more than about a second.
   const name = await Promise.race([call('myName').catch(() => ''), wait(1000).then(() => '')]);
@@ -287,11 +319,13 @@ async function playHello(force) {
   const first = firstName(name);
   const n = S.accounts.reduce((sum, a) => sum + unreadFor(a.id), 0);
   const many = S.accounts.length > 1 ? ` · ${S.accounts.length} accounts` : '';
-  $('#helloTitle').textContent = helloWord() + (first ? ', ' + first : '');
+  const title = helloWord() + (first ? ', ' + first : '');
+  if (style === 'type') $('#helloTitle').innerHTML = [...title].map((c, i) => `<span style="--i:${i}">${esc(c)}</span>`).join('');
+  else $('#helloTitle').textContent = title;
   $('#helloSub').textContent = n ? `${n} unread${many}` : 'Inbox zero. Nicely done.';
   void el.offsetWidth;
   el.classList.add('t1');
-  helloTimers = [setTimeout(() => el.classList.add('t2'), 600), setTimeout(closeHello, 2300)];
+  helloTimers = [setTimeout(() => el.classList.add('t2'), style === 'type' ? 1100 : style === 'snap' ? 900 : 600), setTimeout(closeHello, style === 'classic' ? 2300 : 3000)];
 }
 // ---------- accounts + sidebar ----------
 // Full number in the wide sidebar; "99+" in the icon-only one (CSS swaps them) so badges stay round.
@@ -501,7 +535,7 @@ function emptyNote() {
     return `<div class="zero"><div class="zero-orb"></div><h3>Inbox zero</h3>
       <p class="muted">${st > 1 ? `${st}-day streak. Keep it going.` : 'Nothing needs you right now.'}</p></div>`;
   }
-  if (S.folder === 'SNOOZED') return '<div class="list-note">Nothing snoozed.<br><span class="small">Press B on an email to bring it back later.</span></div>';
+  if (S.folder === 'SNOOZED') return '<div class="list-note">Nothing snoozed or waiting on a reply.<br><span class="small">Press B on an email to bring it back later, or right-click it to be reminded if nobody replies.</span></div>';
   if (S.folder === 'SCHEDULED') return '<div class="list-note">Nothing scheduled.<br><span class="small">Use the arrow next to Send to send an email later.</span></div>';
   if (S.folder === 'DRAFT') return '<div class="list-note">No drafts.<br><span class="small">Pane saves what you write here as you type.</span></div>';
   return '<div class="list-note">Nothing here.</div>';
@@ -522,7 +556,7 @@ function avatarHtml(name, email, cls = '') {
   const dom = S.settings.senderLogos !== false ? senderDomain(email) : '';
   const st = dom ? logoState.get(dom) : 'bad';
   const img = dom && st !== 'bad'
-    ? `<img class="logo ${st === 'ok' ? 'ok' : ''}" data-dom="${esc(dom)}" src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(dom)}&amp;sz=64" alt="" referrerpolicy="no-referrer">` : '';
+    ? `<img class="logo ${st === 'ok' ? 'ok' : ''}" data-dom="${esc(dom)}" src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(dom)}&amp;sz=128" alt="" referrerpolicy="no-referrer">` : '';
   return `<span class="avatar ${cls}" style="--h:${hue(email || name)}"><span class="ini">${esc(initial(name || email))}</span>${img}</span>`;
 }
 
@@ -570,7 +604,7 @@ function renderList() {
       ${pickable ? `<span class="pick" data-pick title="Select (X)">${avatarHtml(showTo ? m.to : m.from, showTo ? '' : m.fromEmail)}${pickSvg}</span>` : avatarHtml(showTo ? m.to : m.from, showTo ? '' : m.fromEmail)}
       <span class="row-main">
         <span class="row-top"><span class="from ell">${esc(showTo ? 'To: ' + m.to : m.from)}</span>
-          <span class="time">${m.sendAt ? `<span class="until">${icon('clock')}${esc(fmtSnooze(m.sendAt))}</span>` : m.until ? `<span class="until">${icon('snooze')}${esc(fmtSnooze(m.until))}</span>` : `${m.starred ? starSvg : ''}${m.unread ? '<span class="udot"></span>' : ''}${esc(fmtTime(m.date))}`}</span>
+          <span class="time">${m.sendAt ? `<span class="until">${icon('clock')}${esc(fmtSnooze(m.sendAt))}</span>` : m.reminder ? `<span class="until">${icon('clock')}${esc('No reply by ' + fmtSnooze(m.until))}</span>` : m.until ? `<span class="until">${icon('snooze')}${esc(fmtSnooze(m.until))}</span>` : `${m.starred ? starSvg : ''}${m.unread ? '<span class="udot"></span>' : ''}${esc(fmtTime(m.date))}`}</span>
           ${quick ? `<span class="quick">${outOfInbox(m) && S.folder !== 'SENT' && S.folder !== 'DRAFT' ? q('inbox', 'toInbox', 'Move to Inbox') : ''}${S.folder === 'INBOX' ? q('archive', 'all', 'Archive') : ''}${q('snooze', 'snooze', 'Snooze')}${q('read', 'mail', m.unread ? 'Mark as read' : 'Mark as unread')}${q('delete', 'trash', 'Delete')}</span>` : ''}</span>
         <span class="subj ell">${esc(m.subject)}</span>
         <span class="snip-row"><span class="snip ell">${esc(m.snippet)}</span>${code ? `<span class="otp" data-copy="${esc(code)}" title="Copy code">${icon('copy')}${esc(code)}</span>` : ''}</span>
@@ -1393,8 +1427,41 @@ async function unsnooze(i = S.sel) {
   const it = S.items[i]; if (!it) return;
   const taken = take(i);
   afterTake(taken);
-  try { await call('unsnooze', { account: it.account, threadId: it.threadId }); scheduleCounts(); toast('Back in your inbox'); }
+  try { await call('unsnooze', { account: it.account, threadId: it.threadId }); scheduleCounts(); toast(it.reminder ? 'Reminder cancelled' : 'Back in your inbox'); }
   catch (e) { putBack(taken); toast(e.message); }
+}
+
+// ---------- remind me if nobody replies ----------
+function remindOptions() {
+  const at = (n) => { const x = new Date(); x.setDate(x.getDate() + n); x.setHours(9, 0, 0, 0); return +x; };
+  return [{ label: 'Tomorrow', at: at(1) }, { label: 'In 3 days', at: at(3) }, { label: 'In a week', at: at(7) }, { label: 'In 2 weeks', at: at(14) }];
+}
+function openRemindMenu(i = S.sel, anchor = $('#snoozeBtn')) {
+  const it = S.items[i]; if (!it) return;
+  S.remindIdx = i;
+  $('#snoozeMenu').hidden = true;
+  $('#remindOptions').innerHTML = remindOptions().map((o) =>
+    `<button class="snooze-opt" data-remind="${o.at}"><span>${esc(o.label)}</span><span class="muted small">${esc(fmtSnooze(o.at))}</span></button>`).join('');
+  const d = new Date(Date.now() + 3 * 86400000); d.setHours(9, 0, 0, 0);
+  const pad = (n) => String(n).padStart(2, '0');
+  $('#remindAt').value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T09:00`;
+  const menu = $('#remindMenu'), r = relRect(anchor), F = frameRect();
+  menu.style.left = Math.max(12, Math.min(F.width - 292, r.left + r.width / 2 - 140)) + 'px';
+  if (r.top > 380) { menu.style.bottom = (F.height - r.top + 12) + 'px'; menu.style.top = 'auto'; }
+  else { menu.style.top = (r.bottom + 8) + 'px'; menu.style.bottom = 'auto'; }
+  menu.hidden = false;
+  menu.querySelector('.snooze-opt').focus();
+}
+async function doRemind(at) {
+  $('#remindMenu').hidden = true;
+  const i = S.remindIdx ?? S.sel, it = S.items[i]; if (!it) return;
+  if (!(at > Date.now() + 60000)) { toast('Pick a time in the future'); return; }
+  const entry = { account: it.account, threadId: it.threadId, due: at, from: it.to || it.from, fromEmail: it.fromEmail, subject: it.subject, snippet: it.snippet, date: it.date };
+  try {
+    await call('remind', entry);
+    scheduleCounts();
+    toast(`If nobody replies, I'll remind you ${fmtSnooze(at)}`, { ms: 4200 });
+  } catch (e) { toast(e.message); }
 }
 
 // ---------- unsubscribe ----------
@@ -2080,6 +2147,7 @@ function paletteItems(q) {
     add('This email', 'Reply', () => openCompose('reply'), { key: 'R', ic: 'mail' });
     add('This email', 'Archive', () => archive(), { key: 'E', ic: 'all' });
     add('This email', 'Snooze', openSnoozeMenu, { key: 'B', ic: 'snooze' });
+    add('This email', 'Remind me if no reply', () => openRemindMenu(), { ic: 'clock' });
     add('This email', 'Delete', () => trash(), { key: '#', ic: 'trash' });
     const it = cur();
     if (it && outOfInbox(it)) add('This email', 'Move to Inbox', () => moveToInbox(), { key: 'I', ic: 'toInbox' });
@@ -2128,6 +2196,7 @@ function openPalette() {
   if ($('#app').hidden) return;
   $('#settings').hidden = true;
   $('#snoozeMenu').hidden = true;
+  $('#remindMenu').hidden = true;
   S.palette.sel = 0;
   $('#paletteInput').value = '';
   $('#paletteWrap').hidden = false;
@@ -2199,6 +2268,9 @@ function openSettings() {
   $('#optLogos').checked = S.settings.senderLogos !== false;
   $('#optHello').checked = S.settings.greeting !== false;
   $('#optName').value = S.settings.userName || '';
+  $('#optGlass').value = S.settings.glass ?? 50;
+  $$('#helloStyles button').forEach((b) => b.classList.toggle('on', b.dataset.hs === (S.settings.helloStyle || 'classic')));
+  applyLook();
   $('#optAutoHide').checked = S.settings.autoHideReader !== false;
   $('#optNotify').checked = !!S.settings.notifications;
   $('#optTray').checked = !!S.settings.closeToTray;
@@ -2427,9 +2499,10 @@ function rowMenu(i) {
     '-',
     { label: it.unread ? 'Mark as read' : 'Mark as unread', ic: it.unread ? 'read' : 'mail', key: 'U', run: () => toggleRead(i) },
     { label: it.starred ? 'Remove star' : 'Star', ic: 'star', key: 'S', run: () => starAt(i) },
-    snoozedView ? { label: 'Unsnooze now', ic: 'snooze', run: () => unsnooze(i) }
+    snoozedView ? { label: it.reminder ? 'Cancel reminder' : 'Unsnooze now', ic: 'snooze', run: () => unsnooze(i) }
       : { label: 'Snooze…', ic: 'snooze', key: 'B', run: () => { const row = $(`#list .row[data-i="${i}"]`); openSnoozeMenu(i, row || $('#snoozeBtn')); } }
   ];
+  if (!snoozedView) items.push({ label: 'Remind me if no reply…', ic: 'clock', run: () => { const row = $(`#list .row[data-i="${i}"]`); openRemindMenu(i, row || $('#snoozeBtn')); } });
   if (outOfInbox(it) && S.folder !== 'SENT' && S.folder !== 'DRAFT') items.push({ label: 'Move to Inbox', ic: 'toInbox', key: 'I', run: () => moveToInbox(i) });
   else if (!snoozedView && (it.labelIds || ['INBOX']).includes('INBOX')) items.push({ label: 'Archive', ic: 'archive', key: 'E', run: () => archive('Archived', i) });
   items.push('-', { label: S.picked.has(tkey(it)) ? 'Unselect' : 'Select', ic: 'check', key: 'X', run: () => togglePick(i) });
@@ -2689,6 +2762,9 @@ function bind() {
     if (t.closest('#paletteWrap') && !t.closest('.palette')) { closePalette(); return; }
     const sn = t.closest('[data-snooze]');
     if (sn) { doSnooze(+sn.dataset.snooze); return; }
+    const remindOpt = t.closest('[data-remind]');
+    if (remindOpt) { doRemind(+remindOpt.dataset.remind); return; }
+    if (!$('#remindMenu').hidden && !t.closest('#remindMenu') && !t.closest('#ctxMenu')) $('#remindMenu').hidden = true;
     if (!$('#snoozeMenu').hidden && !t.closest('#snoozeMenu') && !t.closest('#snoozeBtn') && !t.closest('[data-quick=snooze]') && !t.closest('#ctxMenu')) $('#snoozeMenu').hidden = true;
     const cp = t.closest('[data-copy]');
     if (cp) {
@@ -2867,6 +2943,7 @@ function bind() {
   $('#starBtn').addEventListener('click', toggleStar);
   $('#unreadBtn').addEventListener('click', markUnread);
   $('#snoozeBtn').addEventListener('click', () => ($('#snoozeMenu').hidden ? openSnoozeMenu() : ($('#snoozeMenu').hidden = true)));
+  $('#remindCustom').addEventListener('submit', (e) => { e.preventDefault(); doRemind(new Date($('#remindAt').value).getTime()); });
   $('#snoozeCustom').addEventListener('submit', (e) => { e.preventDefault(); doSnooze(new Date($('#snoozeAt').value).getTime()); });
   $('#zenBtn').addEventListener('click', enterZen);
   $('#zenExit').addEventListener('click', exitZen);
@@ -2910,6 +2987,18 @@ function bind() {
   $('#optNotify').addEventListener('change', (e) => saveSettings({ notifications: e.target.checked }));
   $('#optLogos').addEventListener('change', async (e) => { await saveSettings({ senderLogos: e.target.checked }); renderList(); renderThread(); });
   $('#optHello').addEventListener('change', (e) => saveSettings({ greeting: e.target.checked }));
+  $('#accents').addEventListener('click', (e) => { const b = e.target.closest('button[data-accent]'); if (b) saveSettings({ accent: b.dataset.accent }); });
+  $('#accents').addEventListener('input', (e) => { if (e.target.id === 'accentCustom') { S.settings.accent = e.target.value; applyLook(); } });
+  $('#accents').addEventListener('change', (e) => { if (e.target.id === 'accentCustom') saveSettings({ accent: e.target.value }); });
+  $('#optGlass').addEventListener('input', (e) => { S.settings.glass = +e.target.value; applyLook(); });
+  $('#optGlass').addEventListener('change', (e) => saveSettings({ glass: +e.target.value }));
+  $('#helloStyles').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-hs]'); if (!b) return;
+    await saveSettings({ helloStyle: b.dataset.hs });
+    $$('#helloStyles button').forEach((x) => x.classList.toggle('on', x === b));
+    closeHello(); setTimeout(() => playHello(true), 480);
+  });
+  $('#helloPreview').addEventListener('click', () => { closeHello(); setTimeout(() => playHello(true), 480); });
   $('#optName').addEventListener('change', (e) => saveSettings({ userName: e.target.value.trim() }));
   $('#optName').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') e.target.blur(); });
   $('#hello').addEventListener('click', closeHello);
@@ -2994,6 +3083,13 @@ function bind() {
     if (e.ctrlKey && (k === '-' || k === '_')) { e.preventDefault(); stepZoom(-1); return; }
     if (e.ctrlKey && k === '0') { e.preventDefault(); stepZoom(0); return; }
     if (!$('#paletteWrap').hidden || $('#app').hidden || !$('#composeWrap').hidden) return;
+    if (!$('#remindMenu').hidden) {
+      const opts = $$('#remindMenu .snooze-opt'), i = opts.indexOf(document.activeElement);
+      if (k === 'Escape') { $('#remindMenu').hidden = true; }
+      else if (k === 'ArrowDown') { e.preventDefault(); (opts[i + 1] || opts[0]).focus(); }
+      else if (k === 'ArrowUp') { e.preventDefault(); (opts[i - 1] || opts[opts.length - 1]).focus(); }
+      return;
+    }
     if (!$('#snoozeMenu').hidden) {
       const opts = $$('#snoozeMenu .snooze-opt'), i = opts.indexOf(document.activeElement);
       if (k === 'Escape') { $('#snoozeMenu').hidden = true; }
@@ -3015,6 +3111,7 @@ function bind() {
       else if (S.zen) exitZen();
       else if (!$('#settings').hidden) $('#settings').hidden = true;
       else if (!$('#snoozeMenu').hidden) $('#snoozeMenu').hidden = true;
+      else if (!$('#remindMenu').hidden) $('#remindMenu').hidden = true;
       else closeReader();
       return;
     }
@@ -3062,6 +3159,7 @@ function bind() {
   $('#googleBlock').hidden = !st.hasBuiltInKey;
   $('#noKeyNote').hidden = st.hasBuiltInKey;
   applyWallpaper(S.settings.wallpaper);
+  applyLook();
   applyLayout();
   applySideMini();
   if (st.signedIn && S.accounts.length) showApp(); else showSetup();

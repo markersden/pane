@@ -42,6 +42,7 @@ contextBridge.exposeInMainWorld('glass', {
   snoozes: call('snooze:list'),
   snooze: call('snooze:add'),
   unsnooze: call('snooze:cancel'),
+  remind: call('remind:add'),
   setBadge: call('badge:set'),
   openExternal: call('shell:openExternal'),
   updateState: call('update:state'),

@@ -193,6 +193,16 @@
   </form>
 </div>
 
+<!-- Remind me if nobody replies -->
+<div id="remindMenu" class="glass popover snooze-menu" role="dialog" aria-label="Remind me if no reply" hidden>
+  <div class="section-label">Remind me if nobody replies by</div>
+  <div id="remindOptions" class="snooze-options"></div>
+  <form id="remindCustom" class="snooze-custom">
+    <input type="datetime-local" id="remindAt" aria-label="Pick date and time">
+    <button class="btn" type="submit">Set</button>
+  </form>
+</div>
+
 <!-- Command palette -->
 <div id="paletteWrap" class="modal-wrap palette-wrap" hidden>
   <div class="glass palette" role="dialog" aria-label="Command palette">
@@ -210,7 +220,7 @@
 <div id="ctxMenu" class="glass ctx-menu" role="menu" hidden></div>
 
 <!-- Opening greeting -->
-<div id="hello" class="hello" hidden aria-live="polite"><div class="hello-in"><div id="helloTitle" class="hello-title"></div><div id="helloSub" class="hello-sub"></div></div></div>
+<div id="hello" class="hello" hidden aria-live="polite"><div class="hello-bits" aria-hidden="true"><i></i><i></i><i></i></div><div class="hello-in"><div id="helloTitle" class="hello-title"></div><div id="helloSub" class="hello-sub"></div></div></div>
 
 <!-- First-run tour -->
 <div id="tour" class="tour" hidden>
@@ -245,6 +255,9 @@
   <div class="section-label">Background</div>
   <div class="chips" id="wallChips">
   </div>
+  <div class="section-label">Look</div>
+  <div class="look-row"><span>Accent</span><div class="accents" id="accents"></div></div>
+  <label class="look-row"><span>Glass</span><span class="slider-wrap"><small>Clear</small><input type="range" id="optGlass" min="0" max="100" step="1" aria-label="Glass strength"><small>Frosted</small></span></label>
   <div class="section-label">Reading</div>
   <label class="toggle"><input type="checkbox" id="optDarken"><span>Darken HTML emails</span></label>
   <label class="toggle"><input type="checkbox" id="optImages"><span>Always load remote images</span></label>
@@ -252,6 +265,8 @@
   <label class="toggle"><input type="checkbox" id="optAutoHide"><span>Hide the reading panel until an email is open</span></label>
   <div class="section-label">Opening</div>
   <label class="toggle"><input type="checkbox" id="optHello"><span>Greet me when Pane opens</span></label>
+  <div class="look-row"><span>Animation</span><div class="seg hello-seg" id="helloStyles" role="radiogroup" aria-label="Opening animation"><button data-hs="classic" role="radio">Classic</button><button data-hs="snap" role="radio">Snap</button><button data-hs="glow" role="radio">Glow</button><button data-hs="type" role="radio">Type</button></div></div>
+  <button class="btn ghost small-btn" id="helloPreview" type="button">Preview animation</button>
   <label class="name-field"><span>Your name</span><input id="optName" autocomplete="off" spellcheck="false" placeholder="Found from your sent mail"></label>
   <div class="section-label">Daily use</div>
   <label class="toggle"><input type="checkbox" id="optNotify"><span>New-mail notifications</span></label>

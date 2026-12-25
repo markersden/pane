@@ -99,6 +99,38 @@ app.whenReady().then(async () => {
     check('greeting shows the unread count and accounts', /\d+ unread · 2 accounts|Inbox zero/.test(await count('#helloSub')), await count('#helloSub'));
     await js("document.querySelector('#hello').click()"); await wait(700);
     check('a click skips the greeting', await js("document.querySelector('#hello').hidden"));
+    // Opening animation choices
+    for (const st of ['snap', 'glow', 'type']) {
+      await js(`(async () => { await saveSettings({ helloStyle: '${st}' }); closeHello(); })()`); await wait(560);
+      await js('playHello(true)'); await wait(1700);
+      const info = await js("({ cls: document.querySelector('#hello').className, bits: getComputedStyle(document.querySelector('.hello-bits')).display, chars: document.querySelectorAll('#helloTitle span').length, title: document.querySelector('#helloTitle').textContent })");
+      check(`opening animation "${st}" plays`, info.cls.includes('s-' + st) && /Sam$/.test(info.title) && (st !== 'snap' || info.bits === 'flex') && (st !== 'type' || info.chars > 8), JSON.stringify(info));
+      if (st === 'snap') await shot('22-hello-snap');
+      await js("document.querySelector('#hello').click()"); await wait(560);
+    }
+    await js("saveSettings({ helloStyle: 'classic' })");
+    // Accent colour and glass strength
+    await js("saveSettings({ accent: '#5fd08f', glass: 0 })"); await wait(200);
+    const look = await js("({ on: getComputedStyle(document.documentElement).getPropertyValue('--accent-on').trim(), strong: getComputedStyle(document.documentElement).getPropertyValue('--glass-strong'), blur: getComputedStyle(document.documentElement).getPropertyValue('--blur').trim(), chips: document.querySelectorAll('#accents button').length })");
+    check('accent colour tints the glass and selected states', look.on === '#5fd08f' && look.strong.includes('color-mix') && look.chips === 7, JSON.stringify(look));
+    check('glass slider at Clear lowers the blur', look.blur === '10px', look.blur);
+    await shot('23-accent-green');
+    await js("saveSettings({ glass: 100 })"); await wait(150);
+    check('glass slider at Frosted raises the blur', (await js("getComputedStyle(document.documentElement).getPropertyValue('--blur').trim()")) === '70px');
+    await js("saveSettings({ accent: '', glass: 50 })"); await wait(150);
+    check('default look is restored', (await js("getComputedStyle(document.documentElement).getPropertyValue('--blur').trim()")) === '40px' && !(await js("getComputedStyle(document.documentElement).getPropertyValue('--accent-on').trim()")));
+    // Sharper sender logos
+    check('sender logos ask for the larger icon', (await js("avatarHtml('Acme', 'hello@acme-industries.com')")).includes('sz=128'));
+    // Reminders if nobody replies
+    await js("openRemindMenu(0, document.querySelector('#snoozeBtn'))"); await wait(250);
+    check('reminder menu opens with four times', (await js("!document.querySelector('#remindMenu').hidden")) && (await js("document.querySelectorAll('#remindOptions .snooze-opt').length")) === 4);
+    await shot('24-remind-menu');
+    await js("document.querySelectorAll('#remindOptions .snooze-opt')[1].click()"); await wait(500);
+    const rem = await js("(async () => { const l = await call('snoozes', S.accounts.map((a) => a.id)); return l.filter((x) => x.reminder).map((x) => ({ until: x.until, subject: x.subject })); })()");
+    check('reminder is saved and listed', rem.length === 1 && rem[0].until > Date.now() + 2 * 86400000, JSON.stringify(rem));
+    check('setting a reminder keeps the email in the inbox', (await rows()) === 6, await rows());
+    await js("(async () => { const it = S.items[0]; await call('unsnooze', { account: it.account, threadId: it.threadId }); })()"); await wait(300);
+    check('reminder can be cancelled without moving the email', (await js("(async () => (await call('snoozes', S.accounts.map((a) => a.id))).length)()")) === 0);
     // A newsletter that sizes itself to the window and has content spilling below it must show in full.
     await js(`(() => { const f = document.querySelector('#thread iframe[data-frame]'); f._tall = true;
       f.srcdoc = emailDoc({ html: '<style>html,body{height:100%}.w{height:100%;background:#0a4a6a}</style><div class="w"><table width="100%" style="height:900px"><tr><td>Top</td></tr></table></div><div style="position:relative;top:0;padding:40px">Rules and the last line of the email</div>' }, false, false);

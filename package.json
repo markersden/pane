@@ -1,7 +1,7 @@
 {
   "name": "pane-mail",
   "productName": "Pane",
-  "version": "0.2.11",
+  "version": "0.3.0",
   "description": "Pane",
   "author": "markersden",
   "main": "src/main.js",

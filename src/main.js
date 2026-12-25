@@ -549,7 +549,10 @@ handle('shell:openExternal', (url) => {
 // ---------- snooze ----------
 // Snoozing archives the conversation; when its time comes we put it back in the inbox as unread.
 handle('snooze:list', async (accounts) => {
-  const all = (demoMode ? demoSnoozes : store.getSnoozes()).filter((s) => accounts.includes(s.account));
+  // Reminders ("tell me if nobody replies") show in the same folder, marked as reminders.
+  const snoozes = demoMode ? demoSnoozes : store.getSnoozes();
+  const reminders = (demoMode ? demoReminders : store.getReminders()).map((r) => ({ ...r, until: r.due, reminder: true }));
+  const all = [...snoozes, ...reminders].filter((s) => accounts.includes(s.account));
   return all.sort((a, b) => a.until - b.until);
 });
 handle('snooze:add', async (entry) => {
@@ -562,11 +565,27 @@ handle('snooze:add', async (entry) => {
   return true;
 });
 handle('snooze:cancel', async ({ account, threadId }) => {
-  await backend().modifyThread(account, threadId, ['INBOX'], []);
-  store.saveSnoozes(store.getSnoozes().filter((s) => !(s.account === account && s.threadId === threadId)));
-  demoSnoozes = demoSnoozes.filter((s) => !(s.account === account && s.threadId === threadId));
+  const same = (s) => s.account === account && s.threadId === threadId;
+  const wasSnoozed = (demoMode ? demoSnoozes : store.getSnoozes()).some(same);
+  const wasReminder = (demoMode ? demoReminders : store.getReminders()).some(same);
+  // Cancelling only a reminder must not touch the conversation; a snooze puts it back in the inbox.
+  if (wasSnoozed || !wasReminder) await backend().modifyThread(account, threadId, ['INBOX'], []);
+  store.saveSnoozes(store.getSnoozes().filter((s) => !same(s)));
+  demoSnoozes = demoSnoozes.filter((s) => !same(s));
+  if (wasReminder) {
+    if (!demoMode) store.saveReminders(store.getReminders().filter((r) => !same(r)));
+    demoReminders = demoReminders.filter((r) => !same(r));
+  }
   return true;
 });
+handle('remind:add', async (entry) => {
+  const e = { ...entry, setAt: Date.now() };
+  const same = (r) => r.account === e.account && r.threadId === e.threadId;
+  if (demoMode) { demoReminders = demoReminders.filter((r) => !same(r)); demoReminders.push(e); return true; }
+  store.saveReminders([...store.getReminders().filter((r) => !same(r)), e]);
+  return true;
+});
+let demoReminders = [];
 let demoSnoozes = [];
 
 async function wakeSnoozes() {
@@ -583,6 +602,27 @@ async function wakeSnoozes() {
   if (win) win.webContents.send('mail:new', due.length);
 }
 
+// A reminder is due: if nobody has written back since you set it, the conversation returns to your inbox as unread.
+async function wakeReminders() {
+  const now = Date.now();
+  const list = store.getReminders();
+  if (!list.some((r) => r.due <= now)) return;
+  const keep = []; let woke = 0;
+  for (const r of list) {
+    if (r.due > now) { keep.push(r); continue; }
+    try {
+      const t = await gmail.thread(r.account, r.threadId);
+      const replied = (t.messages || []).some((m) => (m.date || 0) > r.setAt && !(m.labelIds || []).includes('SENT'));
+      if (!replied) {
+        await gmail.modifyThread(r.account, r.threadId, ['INBOX', 'UNREAD'], []);
+        notify('No reply yet', r.subject || 'Your email');
+        woke++;
+      }
+    } catch (e) { if (!/404|not found/i.test(String(e && e.message))) keep.push(r); } // network trouble: try again later
+  }
+  store.saveReminders(keep);
+  if (woke && win) win.webContents.send('mail:new', woke);
+}
 // ---------- new-mail polling + Windows notifications ----------
 let pollTimer = null;
 const seen = new Map(); // account -> Set(ids)
@@ -598,6 +638,7 @@ function notify(title, body) {
 async function poll() {
   if (demoMode) return;
   wakeSnoozes().catch(() => {});
+  wakeReminders().catch(() => {});
   const accs = store.listAccounts();
   let fresh = 0;
   await Promise.all(accs.map(async (a) => {
