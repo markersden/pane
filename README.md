@@ -1,56 +1,55 @@
 <div align="center">
 
-<img src="docs/icon.png" width="104" alt="Pane icon">
+<img src="docs/icon.png" width="112" alt="Pane icon">
 
 # Pane
 
-### Your Gmail, calm.
+### Your inbox, through a clean pane of glass.
 
-A dark glass mail app for Windows. Just your inbox, nothing else on the screen.
+Gmail for Windows without the ads, the chat tab and the other forty buttons.<br>
+Just your mail, floating on dark glass.
 
 <br>
 
-<a href="../../releases/latest"><img src="https://img.shields.io/badge/Download_for_Windows-f2f3f5?style=for-the-badge&logo=windows&logoColor=17181c" alt="Download for Windows" height="38"></a>
+<a href="../../releases/latest"><img src="https://img.shields.io/badge/Download_for_Windows-f2f3f5?style=for-the-badge&logo=windows&logoColor=17181c" alt="Download for Windows" height="40"></a>
 &nbsp;
-<a href="https://markersden.github.io/pane/"><img src="https://img.shields.io/badge/Website-2a2c31?style=for-the-badge" alt="Website" height="38"></a>
+<a href="https://markersden.github.io/pane/"><img src="https://img.shields.io/badge/Visit_the_website-2a2c31?style=for-the-badge" alt="Website" height="40"></a>
 
-<sub>Free&nbsp;&nbsp;·&nbsp;&nbsp;Windows 10 and 11&nbsp;&nbsp;·&nbsp;&nbsp;No ads, no tracking&nbsp;&nbsp;·&nbsp;&nbsp;Updates itself</sub>
+<sub>Free &nbsp;·&nbsp; Windows 10 and 11 &nbsp;·&nbsp; No ads, no tracking &nbsp;·&nbsp; Updates itself</sub>
 
 <br><br>
 
-<img src="docs/shots/reading.png" alt="Pane with an inbox and an open email" width="920">
+<img src="docs/shots/reading.png" alt="Pane showing an inbox and an open email" width="920">
 
 </div>
 
 <br>
 
-## Gmail without the noise
+## Why Pane?
 
-Gmail in a browser tab comes with ads, chat, Meet and a dozen buttons you never press. Pane is only your mail,
-in a quiet grey glass window that feels like a real desktop app.
+Most mail apps want you to live in them. Pane wants you out of there in ten minutes.
 
-<table>
-<tr>
-<td width="33%" valign="top">
+It does the job of Gmail and then gets out of the way: a quiet window, a fast keyboard flow, and a finish line.
+Open it, clear what matters, close it, go outside.
 
-### ⚡ Fast
-Opens straight on your inbox and fetches the next emails before you click them.
+> **The idea:** an inbox should feel like looking out of a window, not like standing in a crowd.
 
-</td>
-<td width="33%" valign="top">
+<br>
 
-### ⌨️ Keyboard-first
-Get through your inbox with **J**, **K** and **E**. Press **Ctrl+K** to jump anywhere.
+## A morning with Pane
 
-</td>
-<td width="33%" valign="top">
+**08:02** You open Pane. It's already on your inbox, and the next few emails are loading before you click them.
 
-### 🔒 Private
-Your mail only goes between your PC and Google. No servers, no analytics.
+**08:03** Press **J**, **K** and **E** and the newsletters, receipts and "just checking in" mails are gone.
 
-</td>
-</tr>
-</table>
+**08:05** Something needs thought but not right now? Press **B** and it comes back this afternoon.
+
+**08:07** Still a pile? Press **Z** for *Focus mode*. One email at a time. Reply, snooze, archive, or keep.
+Keep going until the screen says **All clear**.
+
+**08:12** Done. Close the window. Nothing followed you out.
+
+<br>
 
 <table>
 <tr>
@@ -63,32 +62,61 @@ Your mail only goes between your PC and Google. No servers, no analytics.
 </tr>
 </table>
 
-## What's inside
+<br>
+
+## What you get
+
+<table>
+<tr>
+<td width="33%" valign="top">
+
+### ⚡ Quick
+Opens straight on your inbox and fetches the next emails before you ask.
+
+</td>
+<td width="33%" valign="top">
+
+### ⌨️ Keyboard-first
+**J K E** to fly through mail. **Ctrl+K** to jump to anything. **?** shows every shortcut.
+
+</td>
+<td width="33%" valign="top">
+
+### 🔒 Private
+Your mail travels between your PC and Google, and nowhere else. No servers, no analytics.
+
+</td>
+</tr>
+</table>
 
 | | |
 | --- | --- |
-| 📥 **All your accounts** | Several Gmail accounts in one inbox, or one at a time. Name them Work, School or Personal and give each an icon. |
-| ✍️ **Write like in Gmail** | Bold, lists and links, attachments (drag them in), Cc and Bcc, contact suggestions, your Gmail signature, drafts that save as you type, and schedule send. |
-| 🎯 **Get to inbox zero** | Focus mode, snooze, mute, one-click unsubscribe, labels, and undo for send, archive and delete. Tick several emails to handle them at once. |
-| 🔎 **Find things fast** | Search, quick filters (Unread, Starred, Has files, This week) and a command palette. |
-| 📎 **Attachments** | Preview PDFs and pictures inside Pane. Print any email. Copy one-time codes straight from the list. |
-| 🎨 **Make it yours** | 12 glass themes, resizable panels, an icon-only sidebar and adjustable text size. |
-| 🏫 **School and work accounts** | Google Workspace accounts show their whole inbox, the same as Gmail does. |
-| 🛡️ **Private by default** | Tracking images are blocked, emails run without scripts, and sign-ins are encrypted on your PC. |
-| 🔄 **Always up to date** | Pane updates itself from GitHub. Choose *Ask me first* or *Update by itself*. |
+| 📥 **Every account, one window** | Mix several Gmail accounts into one inbox, or look at one at a time. Name them Work, School or Personal and give each an icon. |
+| ✍️ **Writing that feels like Gmail** | Bold, lists, links, attachments you can drag in, Cc and Bcc, contact suggestions, your signature, drafts that save as you type, and schedule send. |
+| 🎯 **Inbox-zero tools** | Focus mode, snooze, mute, one-click unsubscribe, labels, reminders if nobody replies, and undo for send, archive and delete. |
+| 🔎 **Finding things** | Search, quick filters (Unread, Starred, Has files, This week) and a command palette for everything else. |
+| 📎 **Attachments** | Preview PDFs and pictures inside Pane. Print any email. One-time codes can be copied straight from the list. |
+| 🎨 **Yours to tweak** | Twelve glass themes, an accent colour, resizable panels, an icon-only sidebar and adjustable text size. |
+| 🏫 **School and work accounts** | Google Workspace accounts show their whole inbox, the same as in Gmail. |
+| 🛡️ **Careful by default** | Tracking images are blocked, emails run without scripts, and sign-ins are encrypted on your PC. |
+| 🔄 **Looks after itself** | Pane updates from GitHub. Choose *Ask me first* or *Update by itself*. |
 
-## Get started
+<br>
+
+## Get started in a minute
 
 1. **Download** `Pane-Setup.exe` from the [latest release](../../releases/latest) and run it.
-   *Prefer no install? Use `Pane-Portable.exe`.*
+   *Don't want to install anything? Grab `Pane-Portable.exe` instead.*
 2. If Windows says *"Windows protected your PC"*, click **More info → Run anyway**. Pane isn't code-signed yet.
-3. Click **Continue with Google** and pick your account.
+3. Click **Continue with Google** and choose your account.
 4. If Google says *"Google hasn't verified this app"*, click **Advanced → Go to Pane**, then **Continue**.
 
-> **Just looking?** Click **Try with sample mail** on the first screen. No account needed.
+> **Just curious?** Click **Try with sample mail** on the first screen. No account needed.
+
+<br>
 
 <details>
-<summary><b>Keyboard shortcuts</b></summary>
+<summary><b>⌨️ Keyboard shortcuts</b></summary>
 <br>
 
 | Key | Action | | Key | Action |
@@ -109,7 +137,7 @@ Your mail only goes between your PC and Google. No servers, no analytics.
 </details>
 
 <details>
-<summary><b>Privacy, in detail</b></summary>
+<summary><b>🔒 Privacy, in plain words</b></summary>
 <br>
 
 Pane has no servers. It talks only to Google, and everything it keeps stays in `%APPDATA%\Pane` on your PC:
@@ -118,12 +146,12 @@ These are encrypted with Windows' own per-user encryption. Email bodies are neve
 
 Pane asks Google for `gmail.modify`: read, label, archive, trash and send. It can't permanently delete mail.
 
-Full details: [privacy policy](https://markersden.github.io/pane/privacy.html).
+The full version: [privacy policy](https://markersden.github.io/pane/privacy.html).
 
 </details>
 
 <details>
-<summary><b>Build from source</b></summary>
+<summary><b>🛠️ Build it yourself</b></summary>
 <br>
 
 ```powershell
@@ -134,7 +162,7 @@ npm start
 A copy built from source opens with **Try with sample mail**. To use Pane with your Gmail, download it from the
 [releases page](../../releases/latest).
 
-Run the automated test, which clicks through every main feature with sample mail and saves screenshots:
+There is also a test that clicks through every main feature with sample mail and saves screenshots:
 
 ```powershell
 npx electron scripts/smoke.js C:\path\to\output
@@ -146,7 +174,7 @@ npx electron scripts/smoke.js C:\path\to\output
 
 <div align="center">
 
-Found a bug or have an idea? **[Open an issue](../../issues)**
+Found a bug, or have an idea for Pane? **[Open an issue](../../issues)**
 
 <sub>Made for people who'd rather be done with email.</sub>
 
