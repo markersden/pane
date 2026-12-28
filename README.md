@@ -1,10 +1,8 @@
 <div align="center">
 
-<img src="docs/icon.png" width="112" alt="Pane icon">
+<img src="docs/banner.svg" alt="Pane: your inbox, through a clean pane of glass" width="900">
 
-# Pane
-
-### Your inbox, through a clean pane of glass.
+<br>
 
 Gmail for Windows without the ads, the chat tab and the other forty buttons.<br>
 Just your mail, floating on dark glass.
@@ -13,9 +11,9 @@ Just your mail, floating on dark glass.
 
 <a href="../../releases/latest"><img src="https://img.shields.io/badge/Download_for_Windows-f2f3f5?style=for-the-badge&logo=windows&logoColor=17181c" alt="Download for Windows" height="40"></a>
 &nbsp;
-<a href="https://markersden.github.io/pane/"><img src="https://img.shields.io/badge/Visit_the_website-2a2c31?style=for-the-badge" alt="Website" height="40"></a>
+<a href="https://markersden.github.io/pane/"><img src="https://img.shields.io/badge/Visit_the_website-6ea8ff?style=for-the-badge" alt="Website" height="40"></a>
 
-<sub>Free &nbsp;·&nbsp; Windows 10 and 11 &nbsp;·&nbsp; No ads, no tracking &nbsp;·&nbsp; Updates itself</sub>
+<img src="https://img.shields.io/badge/Free-5fd08f?style=flat-square" alt="Free"> <img src="https://img.shields.io/badge/Windows_10_%7C_11-6ea8ff?style=flat-square&logo=windows&logoColor=white" alt="Windows 10 and 11"> <img src="https://img.shields.io/badge/No_ads_or_tracking-ff7aa8?style=flat-square" alt="No ads or tracking"> <img src="https://img.shields.io/badge/Updates_itself-b38cff?style=flat-square" alt="Updates itself">
 
 <br><br>
 
@@ -24,6 +22,8 @@ Just your mail, floating on dark glass.
 </div>
 
 <br>
+
+<p align="center"><img src="docs/divider.svg" width="900" alt=""></p>
 
 ## Why Pane?
 
@@ -35,6 +35,8 @@ Open it, clear what matters, close it, go outside.
 > **The idea:** an inbox should feel like looking out of a window, not like standing in a crowd.
 
 <br>
+
+<p align="center"><img src="docs/divider.svg" width="900" alt=""></p>
 
 ## A morning with Pane
 
@@ -63,6 +65,8 @@ Keep going until the screen says **All clear**.
 </table>
 
 <br>
+
+<p align="center"><img src="docs/divider.svg" width="900" alt=""></p>
 
 ## What you get
 
@@ -102,6 +106,8 @@ Your mail travels between your PC and Google, and nowhere else. No servers, no a
 | 🔄 **Looks after itself** | Pane updates from GitHub. Choose *Ask me first* or *Update by itself*. |
 
 <br>
+
+<p align="center"><img src="docs/divider.svg" width="900" alt=""></p>
 
 ## Get started in a minute
 
