@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="320" viewBox="0 0 1200 320">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1b1d25"/><stop offset="1" stop-color="#101117"/></linearGradient>
+    <radialGradient id="o1" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#6ea8ff" stop-opacity=".55"/><stop offset="1" stop-color="#6ea8ff" stop-opacity="0"/></radialGradient>
+    <radialGradient id="o2" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#b38cff" stop-opacity=".5"/><stop offset="1" stop-color="#b38cff" stop-opacity="0"/></radialGradient>
+    <radialGradient id="o3" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ff7aa8" stop-opacity=".45"/><stop offset="1" stop-color="#ff7aa8" stop-opacity="0"/></radialGradient>
+    <radialGradient id="o4" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#5fd0b0" stop-opacity=".4"/><stop offset="1" stop-color="#5fd0b0" stop-opacity="0"/></radialGradient>
+    <linearGradient id="t" x1="0" x2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#c9d8ff"/></linearGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".35"/><stop offset=".5" stop-color="#fff" stop-opacity=".06"/><stop offset="1" stop-color="#fff" stop-opacity=".2"/></linearGradient>
+  </defs>
+  <rect width="1200" height="320" rx="28" fill="url(#bg)"/>
+  <circle cx="170" cy="70" r="230" fill="url(#o1)"/>
+  <circle cx="560" cy="300" r="240" fill="url(#o2)"/>
+  <circle cx="990" cy="60" r="250" fill="url(#o3)"/>
+  <circle cx="1120" cy="280" r="190" fill="url(#o4)"/>
+  <rect x="150" y="48" width="900" height="224" rx="32" fill="#ffffff" fill-opacity=".07"/>
+  <rect x="150.5" y="48.5" width="899" height="223" rx="31.5" fill="none" stroke="url(#edge)"/>
+  <text x="600" y="148" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="84" font-weight="700" fill="url(#t)" letter-spacing="-2">Pane</text>
+  <text x="600" y="206" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="28" fill="#dfe6f7" fill-opacity=".9">Your inbox, through a clean pane of glass.</text>
+  <rect x="520" y="234" width="160" height="4" rx="2" fill="#ffffff" fill-opacity=".0"/>
+</svg>
