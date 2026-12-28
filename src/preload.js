@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer, webUtils } = require('electron');
+const { contextBridge, ipcRenderer, webUtils, webFrame } = require('electron');
 
 const call = (channel) => (...args) => ipcRenderer.invoke(channel, ...args);
 
@@ -20,6 +20,9 @@ contextBridge.exposeInMainWorld('glass', {
   untrashThread: call('mail:untrashThread'),
   send: call('mail:send'),
   signature: call('mail:signature'),
+  aliases: call('mail:aliases'),
+  setZoom: (f) => { const z = Math.max(0.8, Math.min(1.4, Number(f) || 1)); webFrame.setZoomFactor(z); return z; },
+  getZoom: () => webFrame.getZoomFactor(),
   contacts: call('mail:contacts'),
   myName: call('profile:name'),
   createLabel: call('mail:createLabel'),
@@ -50,6 +53,7 @@ contextBridge.exposeInMainWorld('glass', {
   installUpdate: call('update:install'),
   setUpdateMode: call('update:mode'),
   onUpdate: (fn) => ipcRenderer.on('update:state', (_e, s) => fn(s)),
+  onOpenThread: (fn) => ipcRenderer.on('open:thread', (_e, t) => fn(t)),
   onNewMail: (fn) => ipcRenderer.on('mail:new', (_e, count) => fn(count)),
   onWinState: (fn) => ipcRenderer.on('win:state', (_e, s) => fn(s)),
   onCtxSearch: (fn) => ipcRenderer.on('ctx:search', (_e, q) => fn(q)),

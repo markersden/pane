@@ -160,7 +160,15 @@ module.exports = {
     if (attachmentId === 'img1') return samplePng();
     return attachmentId === 'a1' || attachmentId === 'a2' ? samplePdf(attachmentId === 'a1' ? 'Lisbon itinerary' : 'Villa booking') : Buffer.from('This is a sample attachment from Pane demo mode.\n', 'utf8');
   },
-  async signature(acc) {
+  async aliases(acc) {
+    if (acc !== P) return [{ email: 'alex@example.edu', name: 'Alex Morgan', signature: '', isPrimary: true }];
+    return [
+      { email: 'sam@example.com', name: 'Sam Sample', signature: '', isPrimary: true },
+      { email: 'hello@samsample.design', name: 'Sam Sample Studio', signature: '<div><b>Sam Sample Studio</b><br>hello@samsample.design</div>', isPrimary: false }
+    ];
+  },
+  async signature(acc, alias) {
+    if (acc === P && alias === 'hello@samsample.design') return '<div><b>Sam Sample Studio</b><br>hello@samsample.design</div>';
     if (acc === P) return '<div><b>Sam Sample</b><br>Product designer · <a href="https://example.com">example.com</a></div>';
     // A typical school/work signature: a big logo next to several lines.
     return `<table cellpadding="0" cellspacing="0"><tr><td><img src="data:image/png;base64,${samplePng().toString('base64')}" width="240" height="150" style="width:240px;height:150px"></td>`

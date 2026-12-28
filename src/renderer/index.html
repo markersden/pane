@@ -258,6 +258,9 @@
   <div class="section-label">Look</div>
   <div class="look-row"><span>Accent</span><div class="accents" id="accents"></div></div>
   <label class="look-row"><span>Glass</span><span class="slider-wrap"><small>Clear</small><input type="range" id="optGlass" min="0" max="100" step="1" aria-label="Glass strength"><small>Frosted</small></span></label>
+  <div class="look-row"><span>Font</span><div class="seg hello-seg" id="fontChoices" role="radiogroup" aria-label="Font"><button data-font="system" role="radio">System</button><button data-font="serif" role="radio">Serif</button><button data-font="mono" role="radio">Mono</button></div></div>
+  <div class="look-row"><span>Text size</span><div class="seg hello-seg" id="sizeChoices" role="radiogroup" aria-label="Text size"><button data-size="90" role="radio">Small</button><button data-size="100" role="radio">Normal</button><button data-size="112" role="radio">Large</button><button data-size="125" role="radio">Huge</button></div></div>
+  <label class="toggle"><input type="checkbox" id="optPrivacy"><span>Privacy blur: hide names, addresses and subjects (hover to reveal)</span></label>
   <div class="section-label">Reading</div>
   <label class="toggle"><input type="checkbox" id="optDarken"><span>Darken HTML emails</span></label>
   <label class="toggle"><input type="checkbox" id="optImages"><span>Always load remote images</span></label>
@@ -310,15 +313,21 @@
     <div class="files" id="cFiles" hidden></div>
     <p id="composeError" class="error" hidden></p>
     <div class="fmt-bar" id="fmtBar" hidden>
-      <button type="button" data-cmd="bold" title="Bold (Ctrl+B)" aria-label="Bold"><b>B</b></button>
-      <button type="button" data-cmd="italic" title="Italic (Ctrl+I)" aria-label="Italic"><i>I</i></button>
-      <button type="button" data-cmd="underline" title="Underline (Ctrl+U)" aria-label="Underline"><u>U</u></button>
+      <button type="button" data-cmd="bold" title="Bold (Ctrl+B)" aria-label="Bold"><b class="t">B</b></button>
+      <button type="button" data-cmd="italic" title="Italic (Ctrl+I)" aria-label="Italic"><i class="t">I</i></button>
+      <button type="button" data-cmd="underline" title="Underline (Ctrl+U)" aria-label="Underline"><u class="t">U</u></button>
+      <span class="fmt-sep"></span>
+      <button type="button" data-cmd="size" title="Text size" aria-label="Text size" aria-haspopup="true"><span class="aa">Aa</span></button>
+      <button type="button" data-cmd="color" title="Text colour" aria-label="Text colour" aria-haspopup="true"><span class="clr-a"><b>A</b><i id="fmtClrDot"></i></span></button>
       <span class="fmt-sep"></span>
       <button type="button" data-cmd="insertUnorderedList" title="Bulleted list" aria-label="Bulleted list"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg></button>
       <button type="button" data-cmd="insertOrderedList" title="Numbered list" aria-label="Numbered list"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6h10M10 12h10M10 18h10M4 5l1.5-1V9M3.5 14.5a1.5 1.5 0 013 0c0 1.2-3 2-3 3.5h3"/></svg></button>
+      <button type="button" data-cmd="quote" title="Quote block" aria-label="Quote block"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h4v5c0 3-1.5 4.5-4 5M14 7h4v5c0 3-1.5 4.5-4 5"/></svg></button>
       <span class="fmt-sep"></span>
+      <button type="button" data-cmd="emoji" title="Emoji" aria-label="Emoji" aria-haspopup="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M8.5 14c1 1.5 2.2 2.2 3.5 2.2s2.5-.7 3.5-2.2M9 9.5h.01M15 9.5h.01"/></svg></button>
       <button type="button" data-cmd="link" title="Link (Ctrl+K)" aria-label="Link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/></svg></button>
       <button type="button" data-cmd="removeFormat" title="Clear formatting" aria-label="Clear formatting"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h12M12 5l-3 14M4 20L20 4"/></svg></button>
+      <div class="fmt-pop glass" id="fmtPop" hidden></div>
       <span class="link-box" id="linkBox" hidden><input id="linkUrl" placeholder="Paste a link and press Enter" spellcheck="false" aria-label="Link address"></span>
     </div>
     <div class="compose-foot">

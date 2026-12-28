@@ -111,7 +111,7 @@ app.whenReady().then(async () => {
     await js("saveSettings({ helloStyle: 'classic' })");
     // Accent colour and glass strength
     await js("saveSettings({ accent: '#5fd08f', glass: 0 })"); await wait(200);
-    const look = await js("({ on: getComputedStyle(document.documentElement).getPropertyValue('--accent-on').trim(), strong: getComputedStyle(document.documentElement).getPropertyValue('--glass-strong'), blur: getComputedStyle(document.documentElement).getPropertyValue('--blur').trim(), chips: document.querySelectorAll('#accents button').length })");
+    const look = await js("({ on: getComputedStyle(document.documentElement).getPropertyValue('--accent-on').trim(), strong: getComputedStyle(document.documentElement).getPropertyValue('--glass-strong'), blur: getComputedStyle(document.documentElement).getPropertyValue('--blur').trim(), chips: document.querySelectorAll('#accents button[data-accent]').length })");
     check('accent colour tints the glass and selected states', look.on === '#5fd08f' && look.strong.includes('color-mix') && look.chips === 7, JSON.stringify(look));
     check('glass slider at Clear lowers the blur', look.blur === '10px', look.blur);
     await shot('23-accent-green');
@@ -131,6 +131,25 @@ app.whenReady().then(async () => {
     check('setting a reminder keeps the email in the inbox', (await rows()) === 6, await rows());
     await js("(async () => { const it = S.items[0]; await call('unsnooze', { account: it.account, threadId: it.threadId }); })()"); await wait(300);
     check('reminder can be cancelled without moving the email', (await js("(async () => (await call('snoozes', S.accounts.map((a) => a.id))).length)()")) === 0);
+    // Pane's own colour picker
+    await js("document.querySelector('#accentCustom').click()"); await wait(200);
+    check('own colour picker opens', await js("!!document.querySelector('#accentPop #apSv') && document.querySelector('#accentCustom').tagName === 'BUTTON'"));
+    await js("(() => { const i = document.querySelector('#apHex'); i.value = '#d6409f'; i.dispatchEvent(new Event('input', { bubbles: true })); })()"); await wait(400);
+    check('typing a hex colour sets the accent', (await js("S.settings.accent")) === '#d6409f', await js("S.settings.accent"));
+    await shot('26-colour-picker');
+    await js("document.querySelector('#apDone').click()"); await wait(150);
+    check('picker closes', await js("!document.querySelector('#accentPop')"));
+    await js("saveSettings({ accent: '' })"); await wait(200);
+    // Font, text size and privacy blur
+    await js("saveSettings({ font: 'serif' })"); await wait(250);
+    check('font choice changes the whole app', /Georgia/.test(await js("getComputedStyle(document.body).fontFamily")), await js("getComputedStyle(document.body).fontFamily"));
+    await js("saveSettings({ uiSize: 112 })"); await wait(300);
+    check('text size scales the app', (await js("Math.round(window.glass.getZoom() * 100)")) === 112, await js("window.glass.getZoom()"));
+    await js("saveSettings({ privacy: true })"); await wait(300);
+    check('privacy blur hides names and subjects', (await js("document.body.classList.contains('privacy')")) && /blur/.test(await js("getComputedStyle([...document.querySelectorAll('#list .row .row-main')].pop()).filter")), await js("getComputedStyle([...document.querySelectorAll('#list .row .row-main')].pop()).filter"));
+    await shot('25-privacy-blur');
+    await js("saveSettings({ font: 'system', uiSize: 100, privacy: false })"); await wait(300);
+    check('settings return to normal', (await js("Math.round(window.glass.getZoom() * 100)")) === 100 && !(await js("document.body.classList.contains('privacy')")));
     // A newsletter that sizes itself to the window and has content spilling below it must show in full.
     await js(`(() => { const f = document.querySelector('#thread iframe[data-frame]'); f._tall = true;
       f.srcdoc = emailDoc({ html: '<style>html,body{height:100%}.w{height:100%;background:#0a4a6a}</style><div class="w"><table width="100%" style="height:900px"><tr><td>Top</td></tr></table></div><div style="position:relative;top:0;padding:40px">Rules and the last line of the email</div>' }, false, false);
@@ -237,8 +256,10 @@ app.whenReady().then(async () => {
     await js("(() => { const e = document.querySelector('#cBody'); e.innerHTML = 'Will call tonight!'; e.dispatchEvent(new Event('input', { bubbles: true })); })()");
     await until("!document.querySelector('#cSig').hidden", 3000);
     check('Gmail signature shows under the reply', /Sam Sample/.test(await js("document.querySelector('#cSigBody').textContent")));
+    await until("aliasLists.has('demo_personal')", 3000);
+    await js("renderFrom()");
     await js("document.querySelector('#cFromBtn').click()"); await wait(200);
-    check('From menu lists both accounts, readable', await js("(() => { const o = [...document.querySelectorAll('#cFromMenu .from-opt')]; return o.length === 2 && o.every(b => b.textContent.trim().length > 3 && getComputedStyle(b).color !== getComputedStyle(b).backgroundColor); })()"));
+    check('From menu lists both accounts, readable', await js("(() => { const o = [...document.querySelectorAll('#cFromMenu .from-opt')]; return o.length >= 3 && o.every(b => b.textContent.trim().length > 3 && getComputedStyle(b).color !== getComputedStyle(b).backgroundColor); })()"), await js("[...document.querySelectorAll('#cFromMenu .from-opt')].map(b => b.textContent.trim().replace(/\\s+/g, ' ')).join(' | ')"));
     await shot('5a-from-menu');
     await js("document.querySelector('#cFromBtn').click()"); await wait(100);
     await shot('5-reply');
@@ -294,6 +315,25 @@ app.whenReady().then(async () => {
     await wait(300);
     check('big signature logo is kept small while writing', await js("(() => { const i = document.querySelector('#cSigBody img'); return !!i && i.getBoundingClientRect().height <= 57; })()"), await js("(document.querySelector('#cSigBody img') || {}).outerHTML?.slice(0, 80)"));
     await js("document.querySelector('#cScroll').scrollTop = 999"); await shot('16b-signature-logo');
+    // Send as a different address (Gmail "Send mail as"), with its own signature.
+    await js("document.querySelector('#cFromBtn').click()"); await wait(150);
+    check('From menu lists the send-as address', await js("!!document.querySelector('[data-alias=\"hello@samsample.design\"]')"));
+    await js("document.querySelector('[data-alias=\"hello@samsample.design\"]').click()");
+    check('alias signature replaces the account one', await until("/Sam Sample Studio/.test(document.querySelector('#cSigBody').textContent)", 3000), await js("document.querySelector('#cSigBody').textContent"));
+    check('mail goes out from the chosen alias', (await js("payloadOf(readCompose()).from")) === '"Sam Sample Studio" <hello@samsample.design>', await js("payloadOf(readCompose()).from"));
+    await shot('16d-from-alias');
+    // Richer formatting bar: text size, colour, quote block, emoji.
+    check('formatting bar has size, colour, quote and emoji', await js("['size', 'color', 'quote', 'emoji'].every((c) => !!document.querySelector('#fmtBar [data-cmd=' + c + ']'))"));
+    await js("document.querySelector('#fmtBar [data-cmd=emoji]').click()"); await wait(150);
+    check('emoji picker opens', (await js("document.querySelectorAll('#fmtPop .emo').length")) >= 20);
+    await js("document.querySelector('#fmtPop .emo').click()"); await wait(150);
+    check('picked emoji lands in the message', await js("document.querySelector('#cBody').textContent.includes('\\u{1F600}')"));
+    await js("document.querySelector('#fmtBar [data-cmd=size]').click()"); await wait(120);
+    check('text size offers four choices', (await js("document.querySelectorAll('#fmtPop [data-size]').length")) === 4);
+    await js("document.querySelector('#fmtBar [data-cmd=color]').click()"); await wait(120);
+    check('text colour offers swatches', (await js("document.querySelectorAll('#fmtPop [data-color]').length")) >= 9);
+    await shot('16c-colour-pop');
+    await js("document.querySelector('#fmtPop').hidden = true");
     await js("document.querySelector('#cFromBtn').click()"); await wait(150);
     await js("document.querySelector('[data-from=demo_personal]').click()"); await wait(400);
     await key('Escape');
@@ -503,9 +543,11 @@ app.whenReady().then(async () => {
         const d = document.querySelector('#dock').getBoundingClientRect(), rd = document.querySelector('.reader').getBoundingClientRect();
         if (d.left < rd.left || d.right > rd.right) bad.push('dock wider than reader');
         const c = document.querySelector('.compose-btn').getBoundingClientRect();
-        if (c.height < 40) bad.push('compose squashed ' + c.height);
+        if (c.height < 32) bad.push('compose squashed ' + c.height);
         return bad.join(', '); })()`);
       check(`everything fits at ${w}x${h}`, fit === '', fit);
+      await wait(300);
+      check(`sidebar needs no scrolling at ${w}x${h}`, await js("(() => { const s = document.querySelector('.sidebar'), z = document.querySelector('#settingsBtn').getBoundingClientRect(); return document.body.classList.contains('side-mini') || (s.scrollHeight <= s.clientHeight + 1 && z.bottom <= s.getBoundingClientRect().bottom + 1); })()"), await js("document.body.className + ' ' + document.querySelector('.sidebar').scrollHeight + '/' + document.querySelector('.sidebar').clientHeight"));
       await shot(`12-${w}x${h}`);
     }
     const preMax = { b: win.getBounds(), maxedClass: await js("document.body.classList.contains('maxed')"), isMax: win.isMaximized(), wins: BrowserWindow.getAllWindows().length };

@@ -284,6 +284,7 @@ const fileParam = (name) => {
 // msg: { to, cc, bcc, subject, body (plain text), html?, inReplyTo?, references?, attachments?: [{ name, mimeType, data: Buffer }] }
 function buildMime(msg) {
   const head = [
+    msg.from && clean(msg.from) ? `From: ${clean(msg.from)}` : null,
     msg.to && clean(msg.to) ? `To: ${clean(msg.to)}` : null,
     msg.cc && clean(msg.cc) ? `Cc: ${clean(msg.cc)}` : null,
     msg.bcc && clean(msg.bcc) ? `Bcc: ${clean(msg.bcc)}` : null,
@@ -424,19 +425,28 @@ const createLabel = (acc, name) => api(acc, '/labels', { method: 'POST', body: J
   .then((l) => ({ id: l.id, name: l.name }));
 
 // The account's Gmail signature (HTML), from Gmail's own settings. Cached for 10 minutes.
-const sigCache = new Map();
-async function signature(acc) {
-  const hit = sigCache.get(acc);
-  if (hit && Date.now() - hit.at < 10 * 60000) return hit.html;
+// The addresses this account may send as (Gmail "Send mail as"): the main one first, then verified aliases.
+const aliasCache = new Map();
+async function aliases(acc) {
+  const hit = aliasCache.get(acc);
+  if (hit && Date.now() - hit.at < 10 * 60000) return hit.list;
   const r = (await api(acc, '/settings/sendAs')) || {};
-  const list = r.sendAs || [];
-  const me = list.find((s) => s.isPrimary) || list.find((s) => s.isDefault) || list[0];
-  const html = (me && me.signature) || '';
-  sigCache.set(acc, { html, at: Date.now() });
-  return html;
+  const list = (r.sendAs || [])
+    .filter((s) => s.isPrimary || !s.verificationStatus || s.verificationStatus === 'accepted')
+    .map((s) => ({ email: s.sendAsEmail, name: s.displayName || '', signature: s.signature || '', isPrimary: !!s.isPrimary, isDefault: !!s.isDefault }))
+    .sort((a, b) => (b.isPrimary - a.isPrimary));
+  aliasCache.set(acc, { list, at: Date.now() });
+  return list;
+}
+// The Gmail signature (HTML) of the account's main address, or of the alias you send as.
+async function signature(acc, alias) {
+  const list = await aliases(acc);
+  const want = String(alias || '').toLowerCase();
+  const me = (want && list.find((s) => s.email.toLowerCase() === want)) || list.find((s) => s.isPrimary) || list.find((s) => s.isDefault) || list[0];
+  return (me && me.signature) || '';
 }
 
 module.exports = {
   profile, labels, list, threadSummaries, thread, modify, modifyThread, trashThread, untrashThread, attachment,
-  send, sendRaw, buildMime, saveDraft, deleteDraft, openDraft, contacts, createLabel, signature, myName
+  send, sendRaw, buildMime, saveDraft, deleteDraft, openDraft, contacts, createLabel, signature, aliases, myName
 };

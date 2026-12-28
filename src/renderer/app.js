@@ -198,8 +198,20 @@ function applyWallpaper(name) {
 }
 // Accent colour and glass strength tint the glass surfaces, selected states, toggles and unread dots.
 const ACCENTS = [['Blue', '#6ea8ff'], ['Violet', '#a493ff'], ['Rose', '#ff7aa8'], ['Amber', '#ffb35c'], ['Green', '#5fd08f'], ['Teal', '#4fd1c5']];
+const FONTS = {
+  system: '"Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif',
+  serif: 'Georgia, "Cambria", "Times New Roman", serif',
+  mono: '"Cascadia Mono", Consolas, "Courier New", monospace'
+};
 function applyLook() {
   const st = document.documentElement.style;
+  st.setProperty('--font', FONTS[S.settings.font] || FONTS.system);
+  document.body.classList.toggle('privacy', !!S.settings.privacy);
+  const size = [90, 100, 112, 125].includes(Number(S.settings.uiSize)) ? Number(S.settings.uiSize) : 100;
+  try { if (window.glass.setZoom && Math.round(window.glass.getZoom() * 100) !== size) window.glass.setZoom(size / 100); } catch {}
+  $$('#fontChoices button').forEach((b) => b.classList.toggle('on', b.dataset.font === (S.settings.font || 'system')));
+  $$('#sizeChoices button').forEach((b) => b.classList.toggle('on', Number(b.dataset.size) === size));
+  const pv = $('#optPrivacy'); if (pv) pv.checked = !!S.settings.privacy;
   const g = Math.max(0, Math.min(100, Number(S.settings.glass ?? 50)));
   const hex = /^#[0-9a-f]{6}$/i.test(S.settings.accent || '') ? S.settings.accent : '';
   const strong = (0.06 + g * 0.0012).toFixed(3);
@@ -218,13 +230,84 @@ function applyLook() {
   if (!box.children.length) {
     box.innerHTML = '<button class="none" data-accent="" title="Default silver" aria-label="Default silver"></button>'
       + ACCENTS.map(([n, c]) => `<button data-accent="${c}" title="${n}" aria-label="${n}" style="--sw:${c}"></button>`).join('')
-      + '<input type="color" id="accentCustom" title="Pick any colour" aria-label="Custom colour" value="#6ea8ff">';
+      + '<button type="button" id="accentCustom" class="accent-custom" title="Pick any colour" aria-label="Custom colour" aria-haspopup="dialog"></button>';
   }
   const preset = ACCENTS.some(([, c]) => c.toLowerCase() === hex.toLowerCase());
-  $$('#accents button').forEach((b) => b.classList.toggle('on', b.dataset.accent.toLowerCase() === hex.toLowerCase()));
+  $$('#accents button[data-accent]').forEach((b) => b.classList.toggle('on', b.dataset.accent.toLowerCase() === hex.toLowerCase()));
   const custom = $('#accentCustom');
   custom.classList.toggle('on', !!hex && !preset);
-  if (hex && !preset) { custom.value = hex.toLowerCase(); custom.style.setProperty('--custom', hex); }
+  if (hex && !preset) custom.style.setProperty('--custom', hex);
+}
+
+// Pane's own colour picker (the built-in one is a white box that clashes with the glass).
+const hsvToHex = (h, s, v) => {
+  const f = (n) => { const k = (n + h / 60) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); };
+  return '#' + [f(5), f(3), f(1)].map((x) => Math.round(x * 255).toString(16).padStart(2, '0')).join('');
+};
+const hexToHsv = (hex) => {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return [215, 0.57, 1];
+  const n = parseInt(m[1], 16), r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+  const mx = Math.max(r, g, b), d = mx - Math.min(r, g, b);
+  let h = 0;
+  if (d) h = mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [h * 60, mx ? d / mx : 0, mx];
+};
+function closeAccentPop() { const p = $('#accentPop'); if (p) p.remove(); }
+function openAccentPop(anchor) {
+  if ($('#accentPop')) { closeAccentPop(); return; }
+  let [h, s, v] = hexToHsv(S.settings.accent || '#6ea8ff');
+  const pop = document.createElement('div');
+  pop.id = 'accentPop'; pop.className = 'accent-pop glass';
+  pop.innerHTML = '<div class="ap-sv" id="apSv"><i id="apDot"></i></div><div class="ap-hue" id="apHue"><i id="apHueDot"></i></div>'
+    + '<div class="ap-row"><span class="ap-prev" id="apPrev"></span><input id="apHex" spellcheck="false" maxlength="7" aria-label="Hex colour"><button type="button" class="btn" id="apDone">Done</button></div>';
+  document.body.appendChild(pop);
+  const r = anchor.getBoundingClientRect();
+  pop.style.left = Math.max(8, Math.min(r.left - 100, innerWidth - 248)) + 'px';
+  pop.style.top = Math.max(8, Math.min(r.bottom + 8, innerHeight - 250)) + 'px';
+  const paint = () => {
+    const hex = hsvToHex(h, s, v);
+    $('#apSv').style.background = `linear-gradient(to top,#000,transparent),linear-gradient(to right,#fff,hsl(${h},100%,50%))`;
+    $('#apDot').style.cssText = `left:${s * 100}%;top:${(1 - v) * 100}%;background:${hex}`;
+    $('#apHueDot').style.left = (h / 360 * 100) + '%';
+    $('#apPrev').style.background = hex;
+    if (document.activeElement !== $('#apHex')) $('#apHex').value = hex;
+    return hex;
+  };
+  const live = () => { const hex = paint(); S.settings.accent = hex; applyLook(); return hex; };
+  const drag = (el, fn) => {
+    el.addEventListener('pointerdown', (e) => {
+      e.preventDefault(); el.setPointerCapture(e.pointerId);
+      const go = (ev) => { const b = el.getBoundingClientRect(); fn(Math.max(0, Math.min(1, (ev.clientX - b.left) / b.width)), Math.max(0, Math.min(1, (ev.clientY - b.top) / b.height))); live(); };
+      go(e);
+      const up = () => { el.removeEventListener('pointermove', go); el.removeEventListener('pointerup', up); saveSettings({ accent: hsvToHex(h, s, v) }); };
+      el.addEventListener('pointermove', go); el.addEventListener('pointerup', up);
+    });
+  };
+  drag($('#apSv'), (x, y) => { s = x; v = 1 - y; });
+  drag($('#apHue'), (x) => { h = x * 360; });
+  $('#apHex').addEventListener('input', (e) => {
+    const t = e.target.value.trim(); const m = /^#?[0-9a-f]{6}$/i.test(t);
+    if (m) { [h, s, v] = hexToHsv(t); live(); saveSettings({ accent: hsvToHex(h, s, v) }); }
+  });
+  $('#apDone').addEventListener('click', closeAccentPop);
+  paint();
+}
+// The sidebar never needs scrolling: when it doesn't fit, rows and gaps tighten step by step.
+let fitQueued = false;
+function fitSidebar() {
+  fitQueued = false;
+  const sb = $('.sidebar'), lab = $('#labels'); if (!sb || !lab) return;
+  const cl = document.body.classList; cl.remove('fit1', 'fit2');
+  const over = () => sb.scrollHeight > sb.clientHeight + 1 || lab.scrollHeight > lab.clientHeight + 1;
+  if (over()) { cl.add('fit1'); if (over()) cl.add('fit2'); }
+}
+function queueFit() { if (!fitQueued) { fitQueued = true; requestAnimationFrame(fitSidebar); } }
+function initSidebarFit() {
+  const sb = $('.sidebar'); if (!sb) return;
+  new ResizeObserver(queueFit).observe(sb);
+  const mo = new MutationObserver(queueFit);
+  ['#accounts', '#folders', '#labels', '#labelsHeading'].forEach((s) => { const n = $(s); if (n) mo.observe(n, { childList: true, attributes: true, attributeFilter: ['hidden'] }); });
+  queueFit();
 }
 async function saveSettings(patch) {
   S.settings = await call('setSettings', patch);
@@ -1521,15 +1604,24 @@ function sigText(html) {
 
 // ----- signature (shown the way Gmail shows it: under your text, no box) -----
 const sigs = new Map(); // account -> Promise<html>
-function loadSig(acc) {
-  if (!sigs.has(acc)) sigs.set(acc, call('signature', acc).catch(() => { sigs.delete(acc); return ''; }));
-  return sigs.get(acc);
+function loadSig(acc, alias) {
+  const key = acc + '|' + (alias || '');
+  if (!sigs.has(key)) sigs.set(key, call('signature', acc, alias || '').catch(() => { sigs.delete(key); return ''; }));
+  return sigs.get(key);
 }
+// Addresses each account can send as (Gmail "Send mail as"), loaded once per account.
+const aliasLists = new Map(); // account -> [{ email, name, ... }]
+function loadAliases(acc) {
+  if (aliasLists.has(acc)) return Promise.resolve(aliasLists.get(acc));
+  return call('aliases', acc).then((l) => { aliasLists.set(acc, l || []); return aliasLists.get(acc); }).catch(() => []);
+}
+const sendingAs = (c) => (c && c.alias && c.alias.toLowerCase() !== accEmail(c.account).toLowerCase() ? c.alias : '');
 async function showSig() {
   const c = S.compose; if (!c) return;
   const acc = $('#cFrom').value;
-  const html = await loadSig(acc);
-  if (S.compose !== c || $('#cFrom').value !== acc) return;
+  const alias = sendingAs(c);
+  const html = await loadSig(acc, alias);
+  if (S.compose !== c || $('#cFrom').value !== acc || sendingAs(c) !== alias) return;
   c.sigHtml = html || '';
   const on = !!c.sigHtml && c.sigOn !== false;
   $('#cSigBody').innerHTML = on ? cleanHtml(c.sigHtml, { display: true }) : '';
@@ -1540,9 +1632,17 @@ async function showSig() {
 // ----- From: Pane's own account picker (the Windows one is white and hard to read) -----
 function renderFrom() {
   const cur = $('#cFrom').value;
-  $('#cFromBtn').innerHTML = `${accAvatar(cur)}<span class="from-text">${esc(accName(cur))}${accMeta(cur).name ? `<span class="muted small">${esc(accEmail(cur))}</span>` : ''}</span>${icon('chev').replace('<svg', '<svg class="chev"')}`;
-  $('#cFromMenu').innerHTML = S.accounts.map((a) => `<button type="button" class="from-opt ${a.id === cur ? 'on' : ''}" role="option" aria-selected="${a.id === cur}" data-from="${esc(a.id)}">
-    ${accAvatar(a.id)}<span class="from-text"><b>${esc(accName(a.id))}</b>${accMeta(a.id).name ? `<span>${esc(accEmail(a.id))}</span>` : ''}</span>${icon('check').replace('<svg', '<svg class="tick"')}</button>`).join('');
+  const as = sendingAs(S.compose);
+  const curEmail = as || accEmail(cur);
+  const showMail = !!as || !!accMeta(cur).name;
+  $('#cFromBtn').innerHTML = `${accAvatar(cur)}<span class="from-text">${esc(as ? as : accName(cur))}${!as && showMail ? `<span class="muted small">${esc(curEmail)}</span>` : ''}</span>${icon('chev').replace('<svg', '<svg class="chev"')}`;
+  const opt = (acc, email, title, sub, on) => `<button type="button" class="from-opt ${on ? 'on' : ''}" role="option" aria-selected="${on}" data-from="${esc(acc)}" data-alias="${esc(email)}">
+    ${accAvatar(acc)}<span class="from-text"><b>${esc(title)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</span>${icon('check').replace('<svg', '<svg class="tick"')}</button>`;
+  $('#cFromMenu').innerHTML = S.accounts.flatMap((a) => {
+    const extra = (aliasLists.get(a.id) || []).filter((x) => x.email.toLowerCase() !== accEmail(a.id).toLowerCase());
+    const main = opt(a.id, '', accName(a.id), accMeta(a.id).name ? accEmail(a.id) : '', a.id === cur && !as);
+    return [main, ...extra.map((x) => opt(a.id, x.email, x.name || x.email, x.name ? x.email : 'Send as', a.id === cur && as.toLowerCase() === x.email.toLowerCase()))];
+  }).join('');
 }
 function toggleFromMenu(open) {
   const m = $('#cFromMenu'), show = open === undefined ? m.hidden : open;
@@ -1553,7 +1653,9 @@ function bindFrom() {
   $('#cFromBtn').addEventListener('click', () => toggleFromMenu());
   $('#cFromMenu').addEventListener('click', (e) => {
     const b = e.target.closest('[data-from]'); if (!b) return;
-    $('#cFrom').value = b.dataset.from; renderFrom(); toggleFromMenu(false); $('#cFromBtn').focus();
+    $('#cFrom').value = b.dataset.from;
+    if (S.compose) { S.compose.account = b.dataset.from; S.compose.alias = b.dataset.alias || ''; S.compose.aliasName = (b.querySelector('b') || {}).textContent || ''; }
+    renderFrom(); toggleFromMenu(false); $('#cFromBtn').focus();
     if (S.compose) { S.compose.sigOn = undefined; showSig(); markDirty(); }
   });
   $('#cFromMenu').addEventListener('keydown', (e) => {
@@ -1600,6 +1702,7 @@ function payloadOf(c) {
   const b = buildMessage(c);
   return {
     to: c.to || '', cc: c.cc || '', bcc: c.bcc || '', subject: c.subject || '', body: b.body, html: b.html,
+    from: sendingAs(c) ? (c.aliasName && c.aliasName !== c.alias ? `"${c.aliasName.replace(/["\\]/g, '')}" <${c.alias}>` : c.alias) : undefined,
     threadId: c.threadId || null, inReplyTo: c.inReplyTo || null, references: c.references || null,
     files: (c.files || []).map((f) => f.id),
     fwd: (c.fwd || []).map((a) => ({ messageId: a.messageId, attachmentId: a.attachmentId, filename: a.filename, mimeType: a.mimeType })),
@@ -1617,7 +1720,7 @@ function readCompose() {
 }
 const hasContent = (c) => !!((c.to || '').trim() || (c.cc || '').trim() || (c.bcc || '').trim() || (c.subject || '').trim() || (c.bodyText || '').trim() || (c.files || []).length);
 // A copy that can be stored (for schedule send), without anything tied to this window.
-const draftSnapshot = (c) => ({ title: c.title, account: c.account, to: c.to, cc: c.cc, bcc: c.bcc, subject: c.subject, bodyHtml: c.bodyHtml, bodyText: c.bodyText,
+const draftSnapshot = (c) => ({ title: c.title, account: c.account, alias: c.alias || '', aliasName: c.aliasName || '', to: c.to, cc: c.cc, bcc: c.bcc, subject: c.subject, bodyHtml: c.bodyHtml, bodyText: c.bodyText,
   quoteHtml: c.quoteHtml || '', quoteText: c.quoteText || '', quoteOpen: !!c.quoteOpen, sigOn: c.sigOn, sigHtml: c.sigHtml || '',
   threadId: c.threadId || null, inReplyTo: c.inReplyTo || null, references: c.references || null });
 
@@ -1632,8 +1735,10 @@ function fillCompose(c) {
   $('#composeTitle').textContent = c.title || 'New message';
   $('#cFrom').value = c.account;
   renderFrom();
+  const fromVisible = () => multi() || S.accounts.some((a) => (aliasLists.get(a.id) || []).length > 1);
+  S.accounts.forEach((a) => { if (!aliasLists.has(a.id)) loadAliases(a.id).then(() => { if (S.compose === c) { renderFrom(); $('#fromRow').hidden = !fromVisible(); } }); });
   toggleFromMenu(false);
-  $('#fromRow').hidden = !multi();
+  $('#fromRow').hidden = !fromVisible();
   $('#cSig').hidden = true; $('#cSigAdd').hidden = true;
   showSig();
   $('#cTo').value = c.to || ''; $('#cCc').value = c.cc || ''; $('#cBcc').value = c.bcc || '';
@@ -1966,6 +2071,29 @@ function updateFmtState() {
     let on = false; try { on = document.queryCommandState(cmd); } catch {}
     if (b) b.classList.toggle('on', on && editor().contains(getSelection().anchorNode));
   });
+  const q = $('#fmtBar [data-cmd="quote"]');
+  if (q) { let v = ''; try { v = String(document.queryCommandValue('formatBlock') || '').toLowerCase(); } catch {} q.classList.toggle('on', v === 'blockquote' && editor().contains(getSelection().anchorNode)); }
+}
+const FMT_SIZES = [['Small', 2], ['Normal', 3], ['Large', 5], ['Huge', 6]];
+const FMT_COLORS = ['#e5484d', '#f76808', '#ffb224', '#30a46c', '#12a594', '#3e63dd', '#8e4ec6', '#d6409f', '#8b8d98'];
+const FMT_EMOJI = ['😀', '😊', '😂', '😉', '😍', '🥳', '😎', '🤔', '🙏', '👍', '👏', '🙌', '💪', '🎉', '🔥', '✨', '❤️', '💙', '✅', '⭐', '📎', '📅', '📌', '💡', '👋', '🤝', '😅', '😢', '🚀', '☕'];
+function openFmtPop(kind, anchor) {
+  const pop = $('#fmtPop');
+  if (!pop.hidden && pop.dataset.kind === kind) { pop.hidden = true; return; }
+  pop.dataset.kind = kind;
+  if (kind === 'size') pop.innerHTML = FMT_SIZES.map(([n, v]) => `<button type="button" data-size="${v}">${n}</button>`).join('');
+  else if (kind === 'color') pop.innerHTML = '<button type="button" class="sw none" data-color="" title="Default colour" aria-label="Default colour">✕</button>' + FMT_COLORS.map((c) => `<button type="button" class="sw" data-color="${c}" style="--sw:${c}" aria-label="${c}"></button>`).join('');
+  else pop.innerHTML = FMT_EMOJI.map((e) => `<button type="button" class="emo" data-emoji="${e}">${e}</button>`).join('');
+  pop.hidden = false;
+  const bar = $('#fmtBar').getBoundingClientRect(), r = anchor.getBoundingClientRect();
+  pop.style.left = Math.max(4, Math.min(r.left - bar.left - 8, bar.width - 290)) + 'px';
+}
+function fmtApply(fn) {
+  if (!editor().contains(getSelection().anchorNode)) editor().focus();
+  try { document.execCommand('styleWithCSS', false, true); } catch {}
+  fn();
+  try { document.execCommand('styleWithCSS', false, false); } catch {}
+  $('#fmtPop').hidden = true; updateFmtState(); markDirty();
 }
 function openLinkBox() {
   const sel = getSelection();
@@ -2030,11 +2158,27 @@ function bindCompose() {
   $('#fmtBar').addEventListener('click', (e) => {
     const b = e.target.closest('[data-cmd]'); if (!b) return;
     if (b.dataset.cmd === 'link') { openLinkBox(); return; }
+    if (['size', 'color', 'emoji'].includes(b.dataset.cmd)) { openFmtPop(b.dataset.cmd, b); return; }
+    if (b.dataset.cmd === 'quote') {
+      fmtApply(() => { let v = ''; try { v = String(document.queryCommandValue('formatBlock') || '').toLowerCase(); } catch {} document.execCommand('formatBlock', false, v === 'blockquote' ? 'div' : 'blockquote'); });
+      return;
+    }
+    $('#fmtPop').hidden = true;
     if (!editor().contains(getSelection().anchorNode)) editor().focus();
     document.execCommand(b.dataset.cmd, false);
     if (b.dataset.cmd === 'removeFormat') document.execCommand('unlink', false);
     updateFmtState(); markDirty();
   });
+  $('#fmtPop').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.size) fmtApply(() => document.execCommand('fontSize', false, b.dataset.size));
+    else if (b.dataset.color !== undefined) fmtApply(() => {
+      if (b.dataset.color) { document.execCommand('foreColor', false, b.dataset.color); $('#fmtClrDot').style.background = b.dataset.color; }
+      else { document.execCommand('removeFormat', false); $('#fmtClrDot').style.background = ''; }
+    });
+    else if (b.dataset.emoji) fmtApply(() => document.execCommand('insertText', false, b.dataset.emoji));
+  });
+  document.addEventListener('mousedown', (e) => { if (!$('#fmtPop').hidden && !e.target.closest('#fmtBar')) $('#fmtPop').hidden = true; });
   $('#linkUrl').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); applyLink(); } });
   document.addEventListener('selectionchange', () => { if (S.compose) updateFmtState(); });
   editor().addEventListener('keydown', (e) => {
@@ -2163,6 +2307,7 @@ function paletteItems(q) {
   add('Actions', 'Refresh', refreshAll, { ic: 'bolt' });
   if (!S.demo) add('Actions', 'Add a Gmail account', addAccountFlow, { ic: 'plus' });
   add('Actions', 'Settings', openSettings, { ic: 'gear' });
+  add('View', S.settings.privacy ? 'Privacy blur: turn off' : 'Privacy blur: hide names and subjects', () => saveSettings({ privacy: !S.settings.privacy }), { ic: 'drop' });
   FOLDERS.forEach((f) => add('Go to', f.name, () => selectFolder(f.id), { ic: f.icon }));
   if (S.view !== 'all') ((S.labels[S.view] || {}).user || []).forEach((l) => add('Labels', l.name, () => selectFolder(l.id, l.name), { ic: 'tag' }));
   if (multi()) {
@@ -2988,8 +3133,12 @@ function bind() {
   $('#optLogos').addEventListener('change', async (e) => { await saveSettings({ senderLogos: e.target.checked }); renderList(); renderThread(); });
   $('#optHello').addEventListener('change', (e) => saveSettings({ greeting: e.target.checked }));
   $('#accents').addEventListener('click', (e) => { const b = e.target.closest('button[data-accent]'); if (b) saveSettings({ accent: b.dataset.accent }); });
-  $('#accents').addEventListener('input', (e) => { if (e.target.id === 'accentCustom') { S.settings.accent = e.target.value; applyLook(); } });
-  $('#accents').addEventListener('change', (e) => { if (e.target.id === 'accentCustom') saveSettings({ accent: e.target.value }); });
+  $('#accents').addEventListener('click', (e) => { const b = e.target.closest('#accentCustom'); if (b) openAccentPop(b); else closeAccentPop(); });
+  document.addEventListener('mousedown', (e) => { if ($('#accentPop') && !e.target.closest('#accentPop, #accentCustom')) closeAccentPop(); });
+  $('#fontChoices').addEventListener('click', (e) => { const b = e.target.closest('[data-font]'); if (b) saveSettings({ font: b.dataset.font }); });
+  $('#sizeChoices').addEventListener('click', (e) => { const b = e.target.closest('[data-size]'); if (b) saveSettings({ uiSize: Number(b.dataset.size) }); });
+  $('#optPrivacy').addEventListener('change', (e) => saveSettings({ privacy: e.target.checked }));
+  initSidebarFit();
   $('#optGlass').addEventListener('input', (e) => { S.settings.glass = +e.target.value; applyLook(); });
   $('#optGlass').addEventListener('change', (e) => saveSettings({ glass: +e.target.value }));
   $('#helloStyles').addEventListener('click', async (e) => {
@@ -3049,6 +3198,19 @@ function bind() {
   });
   $('#setupCancel').addEventListener('click', showApp);
 
+  // Clicking a new-mail pop-up opens that email.
+  window.glass.onOpenThread(async (t) => {
+    if (!t || !t.threadId || S.compose) return;
+    try {
+      if (multi() && t.account) selectView(t.account);
+      selectFolder('INBOX');
+      for (let n = 0; n < 24; n++) {
+        const i = S.items.findIndex((x) => x.threadId === t.threadId && (!t.account || x.account === t.account));
+        if (i >= 0) { select(i); return; }
+        await new Promise((r) => setTimeout(r, 250));
+      }
+    } catch {}
+  });
   window.glass.onNewMail(() => {
     S.threads.clear();
     loadLabels();

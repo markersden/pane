@@ -334,7 +334,8 @@ handle('mail:modify', (acc, id, add, remove) => backend().modify(acc, id, add, r
 handle('mail:modifyThread', (acc, id, add, remove) => backend().modifyThread(acc, id, add, remove));
 handle('mail:trashThread', (acc, id) => backend().trashThread(acc, id));
 handle('mail:untrashThread', (acc, id) => backend().untrashThread(acc, id));
-handle('mail:signature', (acc) => backend().signature(acc));
+handle('mail:signature', (acc, alias) => backend().signature(acc, alias));
+handle('mail:aliases', (acc) => backend().aliases(acc));
 handle('mail:saveAttachment', async ({ account, messageId, attachmentId, filename }) => {
   const safeName = String(filename || 'attachment').replace(/[\\/:*?"<>|]+/g, '_');
   const { canceled, filePath } = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('downloads'), safeName) });
@@ -627,11 +628,12 @@ async function wakeReminders() {
 let pollTimer = null;
 const seen = new Map(); // account -> Set(ids)
 
-function notify(title, body) {
+// open: { account, threadId } makes a click on the pop-up land on that email instead of just showing the window.
+function notify(title, body, open) {
   if (!store.getSettings().notifications || !Notification.isSupported()) return;
   if (win && win.isVisible() && win.isFocused()) return;
   const n = new Notification({ title, body, silent: false });
-  n.on('click', showWindow);
+  n.on('click', () => { showWindow(); if (open && win) win.webContents.send('open:thread', open); });
   n.show();
 }
 
@@ -655,8 +657,10 @@ async function poll() {
       if (news.length) {
         fresh += news.length;
         const who = accs.length > 1 ? ` · ${a.email}` : '';
+        const snip = (news[0].snippet || '').replace(/\s+/g, ' ').trim().slice(0, 110);
         notify(news.length > 1 ? `${news.length} new emails${who}` : news[0].from + who,
-          news.length > 1 ? `${news[0].from}: ${news[0].subject}` : news[0].subject);
+          news.length > 1 ? `${news[0].from}: ${news[0].subject}` : `${news[0].subject}${snip ? '\n' + snip : ''}`,
+          news.length === 1 ? { account: a.id, threadId: news[0].threadId } : undefined);
       }
     } catch {}
   }));
